@@ -42,6 +42,8 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
    - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
    - *"Add a small corner badge showing my current lobby / champ-select phase."*
 
+Use **Shortcuts** to copy the AI prompt, open the plugins folder, or restart the UX. Choose **Open data folder** on the right to find `skills/hexloom/`, `hexloom.conf`, and `hexloom.log`.
+
 ### Temporarily disable a plugin
 
 Add a leading dot to the plugin name directly under `plugins/`. Rename `quick-start/` to `.quick-start/` to skip the entire project, or `theme.css` to `.theme.css` for a single-file plugin. Remove the dot to enable it again. The `_` prefix still works.

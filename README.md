@@ -42,6 +42,8 @@
    - “把 `D:\wallpapers\bg.mp4` 设为大厅动态壁纸，进游戏自动暂停”
    - “在大厅左下角加一个小标签，实时显示当前大厅/选人阶段”
 
+「常用」保留复制 AI 提示词、打开插件目录和重启 UX。点击这一栏右侧的「打开数据目录」，可以找到 `skills/hexloom/`、`hexloom.conf` 和 `hexloom.log`。
+
 ### 临时禁用插件
 
 在 `plugins/` 下给插件名加一个点，例如把 `quick-start/` 改成 `.quick-start/`，整个插件就会被跳过。单文件插件同样适用，例如 `theme.css` 改成 `.theme.css`。去掉点即可恢复。原有的 `_` 前缀仍然有效。

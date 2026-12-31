@@ -45,7 +45,9 @@ const GITHUB_ICON_32_ALPHA: &[u8] = include_bytes!("../../../assets/github-32.al
 const APP_ICON_RES_ID: *const u16 = 1 as *const u16;
 
 const LOGICAL_W: i32 = 440;
-const OPTIONS_Y: i32 = 396;
+const SHORTCUTS_Y: i32 = 248;
+const SHORTCUTS_H: i32 = 68;
+const OPTIONS_Y: i32 = SHORTCUTS_Y + SHORTCUTS_H + 36;
 const OPTION_H: i32 = 44;
 const OPTION_COUNT: usize = 4;
 const OPTIONS_H: i32 = OPTION_H * OPTION_COUNT as i32;
@@ -128,9 +130,7 @@ enum HitId {
     OpenPlugins,
     CopyPrompt,
     RestartUx,
-    OpenConfig,
-    OpenLog,
-    OpenSkill,
+    OpenData,
     OptAiConnect,
     OptAutoDevTools,
     OptSmooth,
@@ -400,6 +400,14 @@ impl AppState {
         }
     }
 
+    fn shortcuts(&self) -> [(HitId, &'static str); 3] {
+        [
+            (HitId::CopyPrompt, self.tr("复制 AI 提示词", "Copy AI Prompt")),
+            (HitId::OpenPlugins, self.tr("打开插件目录", "Open Plugins")),
+            (HitId::RestartUx, self.tr("重启 UX", "Restart UX")),
+        ]
+    }
+
     fn options(&self) -> [(HitId, &'static str, bool); OPTION_COUNT] {
         [
             (
@@ -472,37 +480,29 @@ impl AppState {
             });
         }
 
-        // Card 2: Tools (Symmetric 3×2 grid: Col1 AI, Col2 Files, Col3 Runtime)
+        let data_w = if self.cfg.lang_zh { 84.0 } else { 112.0 };
         zones.push(HitZone {
-            id: HitId::CopyPrompt,
-            rect: RectF { x: 32.0 * s, y: 264.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
+            id: HitId::OpenData,
+            rect: RectF {
+                x: (426.0 - data_w) * s,
+                y: (SHORTCUTS_Y - 22) as f32 * s,
+                w: data_w * s,
+                h: 20.0 * s,
+            },
+            radius: 4.0 * s,
         });
-        zones.push(HitZone {
-            id: HitId::OpenPlugins,
-            rect: RectF { x: 160.0 * s, y: 264.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
-        });
-        zones.push(HitZone {
-            id: HitId::RestartUx,
-            rect: RectF { x: 288.0 * s, y: 264.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
-        });
-        zones.push(HitZone {
-            id: HitId::OpenSkill,
-            rect: RectF { x: 32.0 * s, y: 308.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
-        });
-        zones.push(HitZone {
-            id: HitId::OpenConfig,
-            rect: RectF { x: 160.0 * s, y: 308.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
-        });
-        zones.push(HitZone {
-            id: HitId::OpenLog,
-            rect: RectF { x: 288.0 * s, y: 308.0 * s, w: 120.0 * s, h: 36.0 * s },
-            radius: 6.0 * s,
-        });
+        for (i, (id, _)) in self.shortcuts().into_iter().enumerate() {
+            zones.push(HitZone {
+                id,
+                rect: RectF {
+                    x: (32.0 + i as f32 * 128.0) * s,
+                    y: (SHORTCUTS_Y + 16) as f32 * s,
+                    w: 120.0 * s,
+                    h: 36.0 * s,
+                },
+                radius: 6.0 * s,
+            });
+        }
 
         // Use the same order for painting, hit testing and keyboard navigation.
         for (i, (id, _, _)) in self.options().into_iter().enumerate() {
@@ -1156,12 +1156,15 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS,
         );
 
-        // Ghost "更改" / "Change" button inside path well
-        if let Some(z) = state.zone(HitId::ChangeDir) {
+        for (id, label) in [
+            (HitId::ChangeDir, state.tr("更改", "Change")),
+            (HitId::OpenData, state.tr("打开数据目录", "Open data folder")),
+        ] {
+            let Some(z) = state.zone(id) else { continue };
             let r = z.rect;
-            let fill = if state.pressed == Some(HitId::ChangeDir) {
+            let fill = if state.pressed == Some(id) {
                 Some(mix_rgb(pal.accent_soft, pal.accent, 10))
-            } else if state.hover == Some(HitId::ChangeDir) {
+            } else if state.hover == Some(id) {
                 Some(pal.accent_soft)
             } else {
                 None
@@ -1170,12 +1173,12 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
                 c.round_rect(r.x, r.y, r.w, r.h, 6.0 * s, Some(fl), None);
             }
             let mut label_r = r;
-            if state.pressed == Some(HitId::ChangeDir) {
+            if state.pressed == Some(id) {
                 label_r.y += 1.0 * s;
             }
             draw_text(
                 mem_dc,
-                state.tr("更改", "Change"),
+                label,
                 label_r,
                 pal.accent,
                 f_small,
@@ -1183,39 +1186,26 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             );
         }
 
-        // ─── 4. Section label: Tools (y = 228) & Card 2 (y 248..360, h 112) ───
+        // ─── 4. Shortcuts ───
         draw_text(
             mem_dc,
             state.tr("常用", "Shortcuts"),
-            RectF { x: 20.0 * s, y: 228.0 * s, w: 200.0 * s, h: 16.0 * s },
+            RectF { x: 20.0 * s, y: (SHORTCUTS_Y - 20) as f32 * s, w: 200.0 * s, h: 16.0 * s },
             pal.text2,
             f_sec,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        draw_card(&c, 16.0 * s, 248.0 * s, 408.0 * s, 112.0 * s, 10.0 * s, pal);
+        draw_card(
+            &c,
+            16.0 * s,
+            SHORTCUTS_Y as f32 * s,
+            408.0 * s,
+            SHORTCUTS_H as f32 * s,
+            10.0 * s,
+            pal,
+        );
 
-        let tool_buttons = [
-            (
-                HitId::CopyPrompt,
-                state.tr("复制 AI 提示词", "Copy AI Prompt"),
-                true, // Tonal highlight anchored top-left
-            ),
-            (
-                HitId::OpenPlugins,
-                state.tr("打开插件目录", "Open Plugins"),
-                false,
-            ),
-            (
-                HitId::RestartUx,
-                state.tr("重启 UX", "Restart UX"),
-                false,
-            ),
-            (HitId::OpenSkill, "AI Skill", false),
-            (HitId::OpenConfig, state.tr("配置文件", "Config File"), false),
-            (HitId::OpenLog, state.tr("运行日志", "Log File"), false),
-        ];
-
-        for (id, label, is_tonal) in tool_buttons {
+        for (id, label) in state.shortcuts() {
             if let Some(z) = state.zone(id) {
                 let r = z.rect;
                 let hov = state.hover == Some(id);
@@ -1225,7 +1215,7 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
                     label_r.y += 1.0 * s;
                 }
 
-                if is_tonal {
+                if id == HitId::CopyPrompt {
                     let fill = if prs {
                         mix_rgb(pal.accent_soft, pal.accent, 12)
                     } else if hov {
@@ -1275,7 +1265,7 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
         draw_text(
             mem_dc,
             state.tr("选项", "Options"),
-            RectF { x: 20.0 * s, y: 376.0 * s, w: 200.0 * s, h: 16.0 * s },
+            RectF { x: 20.0 * s, y: (OPTIONS_Y - 20) as f32 * s, w: 200.0 * s, h: 16.0 * s },
             pal.text2,
             f_sec,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -1441,8 +1431,12 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
                 _ => DeferredAction::None,
             }
         }
-        HitId::OpenPlugins => match ops::ensure_data_layout() {
-            Ok((plugins, _, _, _)) => DeferredAction::OpenPath(plugins),
+        HitId::OpenPlugins | HitId::OpenData => match ops::ensure_data_layout() {
+            Ok((plugins, _, _, _)) => DeferredAction::OpenPath(if id == HitId::OpenData {
+                hexloom_host::data_dir()
+            } else {
+                plugins
+            }),
             Err(e) => {
                 state.set_transient_note(hwnd, e, true);
                 DeferredAction::None
@@ -1469,37 +1463,6 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
             state.spawn_restart_ux(hwnd);
             DeferredAction::None
         }
-        HitId::OpenConfig => match ops::ensure_data_layout() {
-            Ok((_, conf, _, _)) => DeferredAction::OpenPath(conf),
-            Err(e) => {
-                state.set_transient_note(hwnd, e, true);
-                DeferredAction::None
-            }
-        },
-        HitId::OpenSkill => match ops::ensure_data_layout() {
-            Ok((_, _, _, skill)) => DeferredAction::OpenPath(skill),
-            Err(e) => {
-                state.set_transient_note(hwnd, e, true);
-                DeferredAction::None
-            }
-        },
-        HitId::OpenLog => match ops::ensure_data_layout() {
-            Ok((_, _, log, _)) => {
-                if log.exists() {
-                    DeferredAction::OpenPath(log)
-                } else {
-                    let msg = state
-                        .tr("尚未生成日志，请先启动一次客户端", "No log yet — start the client once")
-                        .to_string();
-                    state.set_transient_note(hwnd, msg, true);
-                    DeferredAction::None
-                }
-            }
-            Err(e) => {
-                state.set_transient_note(hwnd, e, true);
-                DeferredAction::None
-            }
-        },
         HitId::OptAiConnect
         | HitId::OptAutoDevTools
         | HitId::OptSmooth
