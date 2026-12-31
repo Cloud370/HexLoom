@@ -18,7 +18,7 @@ jobs:
     name: Windows MSVC (native build + tests)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch pinned CEF 5359 CAPI headers
         shell: pwsh
@@ -91,7 +91,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Python syntax check failed" }
 
       - name: Upload CI build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hexloom-windows-x64-msvc
           path: dist/hexloom.exe
@@ -100,7 +100,7 @@ jobs:
     name: Linux cross-compile (x86_64-pc-windows-gnu)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch pinned CEF 5359 CAPI headers
         run: |

@@ -33,7 +33,7 @@ jobs:
             throw "Invalid release tag '$($env:TAG)'. Expected semver tag like v0.1.0."
           }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
@@ -64,7 +64,9 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-D warnings"
-          cargo test --locked -p hexloom-host --target x86_64-pc-windows-msvc
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p hexloom-host --all-features --target x86_64-pc-windows-msvc
+          node --test scripts/plugins.test.mjs
 
       - name: Build single-file hexloom.exe (clean MSVC release)
         env:
@@ -72,6 +74,7 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-D warnings"
+          $PSNativeCommandUseErrorActionPreference = $true
           $ver = $env:TAG.TrimStart("v", "V")
           $env:HEXLOOM_VERSION = $ver
           $sha = git rev-parse HEAD
@@ -81,6 +84,7 @@ jobs:
           Copy-Item target/x86_64-pc-windows-msvc/release/version.dll dist/version.dll -Force
           cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
           Copy-Item target/x86_64-pc-windows-msvc/release/hexloom.exe dist/hexloom.exe -Force
+          cargo test --locked -p hexloom-app --target x86_64-pc-windows-msvc
 
       - name: Smoke-test and generate SHA256SUMS.txt
         env:
@@ -99,7 +103,7 @@ jobs:
           Write-Host "SHA256(hexloom.exe) = $hash"
 
       - name: Attest SLSA Build Provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/hexloom.exe
 
@@ -109,9 +113,12 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         shell: pwsh
         run: |
+          $path = "docs/releases/$env:TAG.md"
+          $notes = @("--generate-notes")
+          if (Test-Path -LiteralPath $path) { $notes = @("--notes-file", $path) }
           gh release create "$env:TAG" `
             --verify-tag `
             dist/hexloom.exe `
             dist/SHA256SUMS.txt `
             --title "HexLoom $env:TAG" `
-            --generate-notes
+            @notes
