@@ -293,16 +293,16 @@
     for (const project of projects.values()) void startProject(project);
   }
 
-  // Navigation owns the client's celebration queue. Never block its initialization.
+  // Only the welcome card depends on League navigation. The panel watches for its own DOM anchor.
   async function startUi({ hotkeys = true, js = [], autoUpdate }) {
-    const lcu = await busReady;
-    if (!lcu?.rcp) return;
-    await lcu.rcp.whenReady('rcp-fe-lol-navigation');
     const storage = projectStorage('__hexloom');
     import('https://plugins/__hexloom/panel.js')
       .then(({ default: mount }) => mount({ storage, menuItems, projectMenu, hotkeys, js, autoUpdate }))
       .then(refresh => { refreshMenu = refresh; })
       .catch(error => console.warn('[HexLoom] Panel unavailable', error));
+    const lcu = await busReady;
+    if (!lcu?.rcp) return;
+    await lcu.rcp.whenReady('rcp-fe-lol-navigation');
     if (await storage.get('welcomed', false)) return;
     const { default: welcome } = await import('https://plugins/__hexloom/welcome.js');
     welcome({ lcu, storage });

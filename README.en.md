@@ -93,7 +93,7 @@ For one project, zip its folder or put its entry files at the archive root to us
 
 ### Get plugins
 
-In a build with registry support (currently available from `main`), open **Manage plugins → Get plugins** to install official examples, then go back to enable them. HexLoom preserves local plugins and edits. Automatic updates are off by default.
+Starting with v2.1.0, open **Manage plugins → Get plugins** to install official examples, then go back to enable them. HexLoom preserves local plugins and edits. Automatic updates are off by default.
 
 To publish your own collection, use the [repository template](https://github.com/Cloud370/HexLoom-Plugin-Template). Choose **Configure sources** and add `source.demo = github:owner/repo` or a static HTTPS directory in `hexloom.conf`. Set `auto_update_plugins = official,demo` to opt into daily updates for those sources. See the [registry guide](docs/registry.md) for proxies, mirrors and signing.
 
@@ -149,7 +149,6 @@ To use Auto accept and Appearance in the quick panel, install a build with `stor
 
 Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\plugins\`, keep its name and press `Ctrl + Shift + R` to load it.
 
-- [Reload CSS](recipes/reload-css.js) is a single file that adds a shortcut with `menu.action`. Drop it directly into the plugins folder.
 - [Quick start (experimental)](recipes/quick-start/README.md) uses `preload.js` to prepare the mode picker or restore your lobby. Promotions load when you open Home.
 - [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked and remembers your last choice locally. Once enabled, you have four seconds to decline before it accepts a match.
 - [Transparent wallpaper](recipes/wallpaper/README.md) shows a local video or image during loading and keeps the navigation and friends list translucent. Drop a file into `files/` and reload.

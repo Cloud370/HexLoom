@@ -93,7 +93,7 @@ HexLoom 优先识别正在运行的大厅。客户端未运行时，优先选择
 
 ### 从仓库获取插件
 
-使用已包含订阅功能的构建（当前可从 `main` 编译），在 **插件管理 → 获取插件** 里按需安装官方示例，返回后勾选启用。已有本地插件会保留。默认不联网检查更新。
+从 v2.1.0 起，在 **插件管理 → 获取插件** 里按需安装官方示例，返回后勾选启用。已有本地插件会保留。默认不联网检查更新。
 
 用[模板仓库](https://github.com/Cloud370/HexLoom-Plugin-Template) 发布自己的插件，或通过「配置来源」订阅他人维护的仓库。GitHub 加速前缀、HTTP 代理、静态镜像和按来源自动更新见[订阅与发布指南](docs/registry.md)。
 
@@ -147,7 +147,6 @@ export { default } from 'https://cdn.example.org/demo/v1/index.js';
 
 示例可独立使用。要在快捷面板里使用自动接受和壁纸，请先安装支持 `storage` 和 `menu` 的 HexLoom 并重启 UX。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
 
-- [刷新样式](recipes/reload-css.js) 是一个独立 JS，直接放在插件根目录。使用 `menu.action` 添加一个快捷操作。
 - [快速启动（实验性）](recipes/quick-start/README.md) 用 `preload.js` 提前准备首屏。空闲时直达模式选择，有房间就回房间，点击主页才加载活动。
 - [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。首次默认关闭，之后记住上次选择。勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
 - [透明动态壁纸](recipes/wallpaper/README.md) 在加载时显示本地图片或视频，让顶栏和好友栏透出背景。放入文件后刷新即可。

@@ -249,6 +249,7 @@ fn execute(data: &Path, root: &Path, command: &str, get: &Get) -> Result<Value> 
             let mut failed = vec![];
             for name in settings
                 .value("auto_update_plugins")
+                .to_ascii_lowercase()
                 .split(',')
                 .map(str::trim)
                 .filter(|n| settings.sources.contains_key(*n))

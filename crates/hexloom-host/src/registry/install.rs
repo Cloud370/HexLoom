@@ -59,6 +59,7 @@ pub(super) struct Status {
     pub state: &'static str,
     pub version: Option<String>,
     path: PathBuf,
+    expected: Option<String>,
 }
 
 pub(super) struct Store<'a> {
@@ -82,9 +83,18 @@ impl<'a> Store<'a> {
     }
 
     pub fn inspect(&self, source: &Source, p: &Package) -> Status {
+        let mut status = self.lookup(source, p);
+        if status.expected.is_some() && fingerprint(&status.path).ok() != status.expected {
+            status.state = "modified";
+        }
+        status
+    }
+
+    fn lookup(&self, source: &Source, p: &Package) -> Status {
         let mut status = Status {
             state: "local",
             version: None,
+            expected: None,
             path: self.root.join(format!(".{}", p.id)),
         };
         let mut occupied = import::existing(self.root, &p.id);
@@ -104,9 +114,9 @@ impl<'a> Store<'a> {
         if receipt.source != source.identity {
             return status;
         }
-        status.state = if fingerprint(&path).ok().as_ref() != Some(&receipt.fingerprint) {
-            "modified"
-        } else if let (Ok(old), Ok(new)) = (version(&receipt.version), version(&p.version)) {
+        status.expected = Some(receipt.fingerprint);
+        status.state = if let (Ok(old), Ok(new)) = (version(&receipt.version), version(&p.version))
+        {
             if old < new {
                 "update"
             } else {
@@ -157,7 +167,7 @@ impl<'a> Store<'a> {
         };
         let record = serde_json::to_vec(&receipt).map_err(|_| "disk")?;
         let temp = self.dir.join(format!("{}.tmp", unique_stamp()));
-        if self.inspect(source, p) != *old {
+        if self.lookup(source, p) != *old {
             return Err("changed");
         }
         let replace = old.state == "update";
@@ -167,6 +177,12 @@ impl<'a> Store<'a> {
                 || plugins::Plugin::inspect(&old.path).is_some_and(|p| p.has_script()));
         if replace {
             plugins::move_new(&old.path, &backup).map_err(|_| "disk")?;
+            // Check the exact tree we would delete. A walk of the live directory
+            // could miss files added after read_dir had enumerated their parent.
+            if fingerprint(&backup).ok() != old.expected {
+                plugins::move_new(&backup, &old.path).map_err(|_| "restore")?;
+                return Err("changed");
+            }
         }
         if plugins::move_new(&new, &old.path).is_err() {
             if replace {

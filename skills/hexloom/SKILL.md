@@ -101,7 +101,7 @@ Use optional leading comments in the entry file. Omit any field. The ID always c
 
 For scrolling lists, use the Settings component `lol-uikit-scrollable` with `overflow-masks="enabled"`, auto height and a maximum height. Call `updateScrollableAttributes?.()` after replacing rows to refresh the native edge fades.
 
-The panel keeps the plugins folder and Restart UX in the first row. Only the plugin list scrolls. Register one entry per project from either entry point. For example, this complete `index.js` adds a button to refresh CSS immediately.
+The panel keeps the plugins folder and Restart UX in the first row. Only the plugin list scrolls. Register one entry per project from either entry point. The following standalone file illustrates `menu.action`. CSS already reloads automatically, so this example only lives here.
 
 ```js
 export default function ({ menu }) {

@@ -107,6 +107,11 @@ fn no_adoption_no_downgrade_and_no_overwriting_local_edits() {
 #[test]
 fn auto_updates_only_installed_and_once_daily() {
     let f = Fixture::new();
+    fs::write(
+        f.data.join("hexloom.conf"),
+        "source.Demo = https://example.org/feed/\nauto_update_plugins = DeMo",
+    )
+    .unwrap();
     let v1 = feed("a.js", "a.js", "1.0.0");
     let v2 = feed("a.js", "a.js", "1.0.1");
     f.install("a.js", &*v1).unwrap();
@@ -164,7 +169,7 @@ fn public_feeds() {
         "source.demo=github:Cloud370/HexLoom-Plugin-Template",
     )
     .unwrap();
-    for (source, id) in [("official", "reload-css.js"), ("demo", "hello.js")] {
+    for (source, id) in [("official", "quick-start"), ("demo", "hello.js")] {
         let index = f.call(&format!("catalog/{source}"), &http::get).unwrap();
         let p = index["plugins"]
             .as_array()
@@ -175,7 +180,8 @@ fn public_feeds() {
         let hash = p["sha256"].as_str().unwrap();
         f.call(&format!("install/{source}/{id}/{hash}"), &http::get)
             .unwrap();
-        assert!(f.root.join(format!(".{id}")).is_file());
+        let path = f.root.join(format!(".{id}"));
+        assert!(plugins::Plugin::inspect(&path).is_some_and(|p| !p.enabled() && p.has_script()));
     }
 }
 
@@ -206,5 +212,29 @@ fn concurrent_edits_and_failed_receipt_are_recoverable() {
     };
     assert_eq!(f.install("a.js", &modifying), Err("changed"));
     assert_eq!(fs::read_to_string(old).unwrap(), "edited during download");
+    assert_eq!(fs::read_dir(&f.root).unwrap().count(), 1);
+}
+
+#[test]
+fn late_user_files_survive_a_directory_update() {
+    let f = Fixture::new();
+    f.install("theme", &*feed("theme", "theme/index.js", "1.0.0"))
+        .unwrap();
+    let v2 = feed("theme", "theme/index.js", "1.0.1");
+    let theme = f.root.join(".theme");
+    let files = theme.join("files");
+    let editing = move |url: &str, proxy: &str, limit| {
+        if url.ends_with(".zip") {
+            fs::create_dir(&files).unwrap();
+            fs::write(files.join("user.jpg"), b"keep").unwrap();
+        }
+        v2(url, proxy, limit)
+    };
+    assert_eq!(f.install("theme", &editing), Err("changed"));
+    assert_eq!(fs::read(theme.join("files/user.jpg")).unwrap(), b"keep");
+    assert_eq!(
+        fs::read_to_string(theme.join("index.js")).unwrap(),
+        "// @version 1.0.0\n"
+    );
     assert_eq!(fs::read_dir(&f.root).unwrap().count(), 1);
 }

@@ -143,6 +143,19 @@ test('panel accepts optional actions per project and shares settings with welcom
   assert.equal(await ui.storage.get('welcomed'), true);
 });
 
+test('panel mounts once even when navigation never reports readiness', async () => {
+  for (const lcu of [{}, { rcp: { whenReady: () => new Promise(() => {}) } }]) {
+    let mounts = 0, notices = 0;
+    const client = await boot({}, false, lcu, installSettings(new Map()),
+      () => { notices++; }, () => { mounts++; });
+    assert.equal(mounts, 0);
+    await client.ready();
+    await client.refresh();
+    assert.equal(mounts, 1);
+    assert.equal(notices, 0);
+  }
+});
+
 test('welcome waits for an idle, visible lobby and persists once across fresh loads', async () => {
   const saved = new Map(), cards = [];
   let loaded = 0, phase, mutation, splash = true, fail = true;
