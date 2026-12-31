@@ -44,6 +44,8 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
 
 > **Tip**: CSS edits apply automatically in ~1 second. After editing JS files, press `Ctrl + Shift + R` (no need to restart the client). Prefix any plugin file or folder with `_` to disable it.
 
+CSS loads as early as possible. Regular JS waits for DOM readiness. For early RCP hooks, use `preload.js` in a plugin subdirectory. Early modules load independently and may run before the DOM exists. Timing relative to individual client modules and first paint is best effort. All entries share the same permissions and respect Safe Mode.
+
 ## Starter Recipes
 
 Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):

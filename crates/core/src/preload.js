@@ -12,6 +12,9 @@
   let initialJsTriggered = false;
   let manifestSyncInFlight = false;
   let inGamePaused = false;
+  const domReady = document.readyState === 'loading'
+    ? new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
+    : Promise.resolve();
 
   const busReady = import(LCU_BUS_URL)
     .then((m) => {
@@ -41,6 +44,15 @@
     return document.head || document.documentElement;
   }
 
+  function stylesheet(path, href) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.dataset.hexloomCss = path;
+    link.dataset.hl = path;
+    link.href = href;
+    return link;
+  }
+
   function applyCssList(entries) {
     const activePaths = new Set();
     for (const { path, mtime } of entries) {
@@ -49,10 +61,7 @@
       const href = encodePluginUrl(path, mtime);
 
       if (!entry) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.dataset.hexloomCss = path;
-        link.href = href;
+        const link = stylesheet(path, href);
         const record = {
           activeLink: null,
           pendingLink: link,
@@ -91,10 +100,7 @@
         const gen = ++entry.gen;
         entry.pendingMtime = mtime;
 
-        const next = document.createElement('link');
-        next.rel = 'stylesheet';
-        next.dataset.hexloomCss = path;
-        next.href = href;
+        const next = stylesheet(path, href);
         entry.pendingLink = next;
 
         next.onload = () => {
@@ -201,12 +207,31 @@
         }
         return manifest;
       }
-      applyCssList(manifest.css || []);
+      const css = manifest.css || [];
       if (!initialJsTriggered) {
         initialJsTriggered = true;
-        // Launch JS startup independently so a slow/pending plugin never stalls CSS hot-reload
-        void loadJsList(manifest.js || []);
+        const js = manifest.js || [];
+        // Start each opt-in module independently. A pending hook must not delay
+        // another plugin's registration or the DOM-ready phase.
+        const regular = [];
+        for (const entry of js) {
+          if (entry.path.endsWith('/preload.js')) void loadJsList([entry]);
+          else regular.push(entry);
+        }
+        domReady.then(() => loadJsList(regular));
       }
+      if (css.length && !ensureHead()) {
+        await new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            if (ensureHead()) {
+              observer.disconnect();
+              resolve();
+            }
+          });
+          observer.observe(document, { childList: true });
+        });
+      }
+      applyCssList(css);
       return manifest;
     } catch {
       return null;
@@ -222,14 +247,6 @@
     lcu: () => busReady,
   });
 
-  function start() {
-    syncManifest(true);
-    setInterval(() => syncManifest(false), 1000);
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else {
-    start();
-  }
+  void syncManifest(true);
+  domReady.then(() => setInterval(() => syncManifest(false), 1000));
 })();

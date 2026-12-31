@@ -26,12 +26,14 @@ plugins/
 │   ├── theme.css       # Auto-loaded & hot-reloaded (~1s polling while lobby is visible)
 │   └── bg.mp4          # Served with HTTP Range (206) streaming at https://plugins/my-theme/bg.mp4
 ├── auto-accept/
+│   ├── preload.js      # Optional early ESM for RCP hooks, no DOM assumptions
 │   └── index.js        # Auto-loaded ES Module; optional `export default ({ lcu }) => ...`
 └── _disabled-plugin/   # Prefix with `_` or `.` to disable immediately
 ```
 
 - **CSS files** (`*.css` at root or `theme.css` / `style.css` / `index.css` in a subfolder) hot-reload automatically in place (~1s polling while the lobby is visible and not in-game).
-- **JS files** (`*.js` / `*.mjs` at root or `index.js` in a subfolder) run as ES Modules once on initial page load. Adding, editing, or disabling JS takes effect after an **in-page reload** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`)—no UX restart required.
+- **Early loading** is automatic for CSS and opt-in for JS via `preload.js` in a subfolder. Register RCP hooks synchronously and check the return value of `preInit`. The DOM may not exist yet. Early modules start independently and can race client initialization, other plugins and first paint. Keep early CSS small and scope it with `:root:has(link[data-hl="my-theme/theme.css"])`. Regular JS entries wait for DOM readiness. Both phases have identical permissions.
+- **JS files** (`*.js` / `*.mjs` at root or `preload.js` / `index.js` in a subfolder) run as ES Modules once on initial page load. Adding, editing, or disabling JS takes effect after an **in-page reload** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`)—no UX restart required.
 - **Safe Mode**: Holding `Shift` while League Client UX starts skips all user plugins while keeping F12 and CDP online.
 
 ## 3. Shared Conflict-Free Bus (`https://plugins/__hexloom/lcu.js`)

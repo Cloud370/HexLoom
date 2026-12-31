@@ -161,9 +161,11 @@ fn build_manifest_json(plugins_dir: &Path) -> Vec<u8> {
                             css_entries.push((format!("{name}/{css_name}"), file_mtime_ms(&p)));
                         }
                     }
-                    let js_p = path.join("index.js");
-                    if js_p.is_file() {
-                        js_entries.push((format!("{name}/index.js"), file_mtime_ms(&js_p)));
+                    for js_name in ["preload.js", "index.js"] {
+                        let p = path.join(js_name);
+                        if p.is_file() {
+                            js_entries.push((format!("{name}/{js_name}"), file_mtime_ms(&p)));
+                        }
                     }
                 }
             }
