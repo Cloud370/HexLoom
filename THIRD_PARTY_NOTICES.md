@@ -1,0 +1,55 @@
+# Third-Party Notices
+
+HexLoom is licensed under the GNU General Public License v3.0 (`GPL-3.0-only`).
+Release binaries incorporate or are built against the following open-source components:
+
+---
+
+## MinHook (statically linked via `minhook` / `minhook-sys`)
+
+- Upstream: https://github.com/TsudaKageyu/minhook
+- License: BSD 2-Clause "Simplified" License
+
+```text
+MinHook - The Minimalistic API Hooking Library for x64/x86
+Copyright (C) 2009-2017 Tsuda Kageyu.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
+## Chromium Embedded Framework (CEF) C API Headers (build-time bindings)
+
+- Upstream: https://bitbucket.org/chromiumembedded/cef (headers mirrored at https://github.com/PenguLoader/cef-headers)
+- License: BSD 3-Clause License
+- Copyright (c) 2008-2023 Marshall A. Greenblatt. Portions Copyright (c) 2006-2009 Google Inc. All rights reserved.
+
+---
+
+## Rust Crates
+
+- `windows-sys` (MIT OR Apache-2.0) — Microsoft Corporation
+- `bindgen` (BSD-3-Clause, build-time only)
+- `cc` (MIT OR Apache-2.0, build-time only)

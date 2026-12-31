@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing Git release tag to build and publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CEF_HEADERS_COMMIT: 2a1ccec5de889b0977b4963c1d29f371affb1516
+
+jobs:
+  build-and-release:
+    name: Build & Publish Verifiable Release
+    runs-on: windows-latest
+    steps:
+      - name: Validate release tag format
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([\-+][0-9A-Za-z\.\-]+)?$') {
+            throw "Invalid release tag '$($env:TAG)'. Expected semver tag like v0.1.0."
+          }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Fetch pinned CEF 5359 CAPI headers
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "third_party/cef/include/cef_version.h")) {
+            New-Item -ItemType Directory -Force -Path third_party/cef | Out-Null
+            git -C third_party/cef init
+            git -C third_party/cef remote add origin https://github.com/PenguLoader/cef-headers.git
+            git -C third_party/cef fetch --depth 1 origin $env:CEF_HEADERS_COMMIT
+            git -C third_party/cef checkout --detach FETCH_HEAD
+          }
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Locate LLVM libclang for bindgen
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          cargo test --locked -p hexloom-host --target x86_64-pc-windows-msvc
+
+      - name: Build single-file hexloom.exe (clean MSVC release)
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          $ver = $env:TAG.TrimStart("v", "V")
+          $env:HEXLOOM_VERSION = $ver
+          $sha = git rev-parse HEAD
+          Write-Host "Building HexLoom version $ver from tag $($env:TAG) at commit $sha"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-entry-version
+          Copy-Item target/x86_64-pc-windows-msvc/release/version.dll dist/version.dll -Force
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
+          Copy-Item target/x86_64-pc-windows-msvc/release/hexloom.exe dist/hexloom.exe -Force
+
+      - name: Smoke-test and generate SHA256SUMS.txt
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $expected = $env:TAG.TrimStart("v", "V")
+          $raw = .\dist\hexloom.exe status --json
+          if ($LASTEXITCODE -ne 0) { throw "CLI smoke test failed with exit code $LASTEXITCODE" }
+          $json = $raw | ConvertFrom-Json
+          if ($json.version -ne $expected) { throw "CLI version mismatch: got '$($json.version)', expected '$expected'" }
+          $hash = (Get-FileHash dist/hexloom.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  hexloom.exe" | Out-File -FilePath dist/SHA256SUMS.txt -Encoding ascii -NoNewline
+          Write-Host "SHA256(hexloom.exe) = $hash"
+
+      - name: Attest SLSA Build Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/hexloom.exe
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          gh release create "$env:TAG" `
+            --verify-tag `
+            dist/hexloom.exe `
+            dist/SHA256SUMS.txt `
+            --title "HexLoom $env:TAG" `
+            --generate-notes

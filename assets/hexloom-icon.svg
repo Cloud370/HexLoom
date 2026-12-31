@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="256" height="256" viewBox="0 0 256 256">
+  <!-- Scaling vertical offsets by 1/sqrt(3) gives the weave its 30-degree diagonals. -->
+  <path fill="#4955C8" fill-rule="evenodd" transform="translate(0 128) scale(1 0.5773502691896258)" d="
+    M128 -202 229 -101V101L128 202 27 101V-101Z
+    M64 -64 80 -48V48L96 64 80 80 64 64Z
+    M192 -64 176 -48 128 -96 112 -80V-112L128 -128Z
+    M128 128V96L176 48V16L192 32V64Z"/>
+  <g id="arm" transform="translate(0 128) scale(1 0.5773502691896258)">
+    <path fill="#7480E8" d="
+      M27 -101 64 -64V64L27 101Z
+      M80 -154 112 -186V16L80 48Z"/>
+    <path fill="#3A44A8" d="M80 48 112 16 96 64Z"/>
+  </g>
+  <use href="#arm" xlink:href="#arm" transform="rotate(120 128 128)"/>
+  <use href="#arm" xlink:href="#arm" transform="rotate(240 128 128)"/>
+</svg>

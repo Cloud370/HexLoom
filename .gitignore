@@ -1,0 +1,8 @@
+/target/
+/dist/
+/third_party/cef/
+**/*.rs.bk
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

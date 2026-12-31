@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CEF_HEADERS_COMMIT: 2a1ccec5de889b0977b4963c1d29f371affb1516
+
+jobs:
+  windows-msvc:
+    name: Windows MSVC (native build + tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned CEF 5359 CAPI headers
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "third_party/cef/include/cef_version.h")) {
+            New-Item -ItemType Directory -Force -Path third_party/cef | Out-Null
+            git -C third_party/cef init
+            git -C third_party/cef remote add origin https://github.com/PenguLoader/cef-headers.git
+            git -C third_party/cef fetch --depth 1 origin $env:CEF_HEADERS_COMMIT
+            git -C third_party/cef checkout --detach FETCH_HEAD
+          }
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Locate LLVM libclang for bindgen
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
+      - name: Test standalone hexloom-host crate (before dist/version.dll exists)
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          cargo test --locked -p hexloom-host --target x86_64-pc-windows-msvc
+
+      - name: Build version.dll and single-file hexloom.exe
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-entry-version
+          Copy-Item target/x86_64-pc-windows-msvc/release/version.dll dist/version.dll -Force
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
+          Copy-Item target/x86_64-pc-windows-msvc/release/hexloom.exe dist/hexloom.exe -Force
+          cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
+
+      - name: Smoke-test CLI status --json
+        shell: pwsh
+        run: |
+          $expected = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $json = .\dist\hexloom.exe status --json
+          if ($LASTEXITCODE -ne 0) { throw "hexloom status --json failed with exit code $LASTEXITCODE" }
+          Write-Host $json
+          $parsed = $json | ConvertFrom-Json
+          if ($parsed.version -ne $expected) { throw "Unexpected version: $($parsed.version) (expected $expected)" }
+
+      - name: Verify JS and Python syntax
+        shell: pwsh
+        run: |
+          foreach ($js in @("crates/core/src/preload.js", "crates/core/src/lcu.js", "recipes/live-wallpaper/index.js", "recipes/phase-indicator/index.js")) {
+            node --check $js
+            if ($LASTEXITCODE -ne 0) { throw "JS syntax check failed: $js" }
+          }
+          python -m py_compile skills/hexloom/scripts/cdp.py skills/hexloom/scripts/dump_lcu_help.py
+          if ($LASTEXITCODE -ne 0) { throw "Python syntax check failed" }
+
+      - name: Upload CI build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hexloom-windows-x64-msvc
+          path: dist/hexloom.exe
+
+  linux-mingw:
+    name: Linux cross-compile (x86_64-pc-windows-gnu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned CEF 5359 CAPI headers
+        run: |
+          if [ ! -f third_party/cef/include/cef_version.h ]; then
+            mkdir -p third_party/cef
+            git -C third_party/cef init
+            git -C third_party/cef remote add origin https://github.com/PenguLoader/cef-headers.git
+            git -C third_party/cef fetch --depth 1 origin "${CEF_HEADERS_COMMIT}"
+            git -C third_party/cef checkout --detach FETCH_HEAD
+          fi
+
+      - name: Install MinGW-w64 & libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 clang libclang-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cross-compile release binaries & workspace check
+        run: |
+          export LIBCLANG_PATH="$(dirname "$(find /usr/lib -name 'libclang*.so*' | head -n 1)")"
+          export RUSTFLAGS="-D warnings"
+          bash -n scripts/build.sh
+          ./scripts/build.sh
+          cargo check --locked --workspace --all-targets --target x86_64-pc-windows-gnu
+          x86_64-w64-mingw32-objdump -h dist/hexloom.exe | grep -q '\.rsrc'

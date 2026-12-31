@@ -1,0 +1,98 @@
+---
+name: hexloom
+description: Develop, theme, and debug League of Legends Client (LCU) customizations with HexLoom. Use when creating or modifying LCU CSS themes, live wallpapers, JavaScript utility plugins, inspecting live client DOM/Shadow DOM over CDP, or querying live LCU REST API specs and WAMP events.
+---
+
+# HexLoom Agent Skill
+
+Use this skill when creating or modifying League Client (LCU) themes, live wallpapers, or JavaScript utility plugins on top of **HexLoom**.
+
+## 1. Core Principles
+
+- **Standard Web First**: Write plain CSS and standard ES Modules. No bundler or proprietary SDK is required.
+- **Inspect Live Client First**: Prefer querying the running client directly before guessing DOM selectors, routes, or JSON shapes. Use `scripts/cdp.py` for live DOM/Shadow DOM inspection and `scripts/dump_lcu_help.py` to pull the patch-exact API spec directly from the client's built-in `POST /help?format=Console` endpoint.
+- **Zero-Conflict Discipline**:
+  - Prefix every injected DOM element and style selector with a unique `data-hl="<plugin-name>"` attribute.
+  - Never overwrite `document.dispatchEvent`, `Element.prototype.attachShadow`, or open duplicate WAMP WebSockets directly—always import the shared bus from `https://plugins/__hexloom/lcu.js`.
+  - Never modify game binary files (`Game\`) or touch anti-cheat processes. Stay strictly inside the CEF UI layer (`plugins/`).
+
+## 2. Plugin Directory & Hot-Reload Layout
+
+Default plugins root: `%LOCALAPPDATA%\HexLoom\plugins` (configurable in `%LOCALAPPDATA%\HexLoom\hexloom.conf`).
+
+```text
+plugins/
+├── my-theme/
+│   ├── theme.css       # Auto-loaded & hot-reloaded (~1s polling while lobby is visible)
+│   └── bg.mp4          # Served with HTTP Range (206) streaming at https://plugins/my-theme/bg.mp4
+├── auto-accept/
+│   └── index.js        # Auto-loaded ES Module; optional `export default ({ lcu }) => ...`
+└── _disabled-plugin/   # Prefix with `_` or `.` to disable immediately
+```
+
+- **CSS files** (`*.css` at root or `theme.css` / `style.css` / `index.css` in a subfolder) hot-reload automatically in place (~1s polling while the lobby is visible and not in-game).
+- **JS files** (`*.js` / `*.mjs` at root or `index.js` in a subfolder) run as ES Modules once on initial page load. Adding, editing, or disabling JS takes effect after an **in-page reload** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`)—no UX restart required.
+- **Safe Mode**: Holding `Shift` while League Client UX starts skips all user plugins while keeping F12 and CDP online.
+
+## 3. Shared Conflict-Free Bus (`https://plugins/__hexloom/lcu.js`)
+
+```js
+import { rcp, onEvent, onGameflowPhase, shadowCss, wallpaper } from 'https://plugins/__hexloom/lcu.js';
+```
+
+- `onGameflowPhase(cb)`: Immediately emits current phase (`None`, `Lobby`, `Matchmaking`, `ReadyCheck`, `ChampSelect`, `InProgress`, `EndOfGame`, ...) and streams changes over the shared WAMP socket.
+- `onEvent(uriOrTopic, cb)`: Subscribe to any LCU JSON API event (e.g. `'/lol-champ-select/v1/session'`). Returns an unsubscribe function.
+- `rcp.preInit(name, cb)` / `rcp.postInit(name, cb)` / `rcp.whenReady(name)`: Hook built-in LCU frontend modules cleanly without polling.
+- `shadowCss.set(id, cssText)` / `shadowCss.remove(id)`: Inject Constructable Stylesheets into existing and future Shadow Roots (navigation bar, scrollbars, video widgets).
+- `wallpaper.set({ url, opacity, blur, dimInChampSelect, pauseInGame })` / `wallpaper.clear()`: Mount a persistent bottom-layer image/video wallpaper that automatically pauses during `InProgress` for zero in-game FPS impact.
+
+## 4. Live LCU API Spec & CDP Workflow
+
+Ensure HexLoom is installed and League Client is open (`cdp_port = 9222` in `hexloom.conf`). Scripts require Python 3.10+ (zero external packages) and live in `scripts/` inside your installed Skill folder (`%LOCALAPPDATA%\HexLoom\skills\hexloom\scripts\`, or `skills/hexloom/scripts/` in the source repo).
+
+### Discover & Inspect Live LCU API Specs Directly
+
+You can pull exact routes and schemas straight from the running client before writing `fetch('/lol-...')` or `onEvent(...)` calls:
+
+```bash
+# 1. Search REST routes (METHOD /url), WebSocket events, and types by keyword
+python3 scripts/dump_lcu_help.py --search champ-select
+python3 scripts/dump_lcu_help.py --search /lol-lobby/
+
+# 2. Print the full request/response schema (HTTP method, URL, parameters, nested structs & enums)
+#    Accepts a function name, a REST URL path starting with `/`, an event, or a type name
+python3 scripts/dump_lcu_help.py --describe /lol-champ-select/v1/session
+python3 scripts/dump_lcu_help.py --describe PatchLolChampSelectV1SessionActionsById
+python3 scripts/dump_lcu_help.py --describe TeamBuilderDirect-ChampSelectSwapContract
+
+# 3. Optional: export the entire live route index (.md) or raw full spec (.json)
+python scripts/dump_lcu_help.py ./lcu-api.md
+python scripts/dump_lcu_help.py ./lcu-api.json
+```
+
+### Fast Debugging & Iteration Ladder
+
+Prefer the lightest reload step that fits your edit so DevTools and client state stay intact:
+
+1. **CSS edits (instant, zero reload)**: Wait ~1s for automatic hot-reload, or force an immediate pull with `python scripts/cdp.py eval "await window.HexLoom.reloadCss()"`.
+2. **JS edits & live prototyping (sub-second, keeps DevTools open)**: Test snippets directly with `cdp.py eval`; after saving JS changes to `plugins/`, run **`python scripts/cdp.py reload`** (in-page `Page.reload` with `ignoreCache: true`) instead of restarting UX.
+3. **Full UX restart (only when needed)**: Use `python scripts/cdp.py restart-ux` **only** after changing `hexloom.conf` runtime switches, updating `version.dll`, or recovering a wedged renderer.
+
+```bash
+# 1. Inspect viewport, layers, active screens, and loaded HexLoom manifest
+python scripts/cdp.py inspect-dom
+
+# 2. Evaluate any JS or test an LCU REST endpoint inside the client (top-level await supported)
+python scripts/cdp.py eval "await fetch('/lol-gameflow/v1/gameflow-phase').then(r => r.json())"
+
+# 3. Hard-reload the page in place after editing JS plugins (fast; keeps DevTools open)
+python scripts/cdp.py reload
+
+# 4. Capture screenshot for visual verification
+python scripts/cdp.py screenshot ./lcu.png
+
+# 5. Restart only the frontend UX (preserves login; use only for config/DLL changes)
+python scripts/cdp.py restart-ux
+```
+
+See [references/LCU_MAP.md](references/LCU_MAP.md) for the client's 5-layer viewport anatomy, Shadow DOM hosts, CN Tencent iframe notes, and common starting endpoints.
