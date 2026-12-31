@@ -13,11 +13,17 @@ function mountSwitch(root, id, checked, onChange) {
   input.slot = 'input';
   label.slot = 'label';
   input.ariaLabel = label.textContent = '自动接受';
-  box.title = '找到对局 4 秒后自动接受，取消勾选后手动确认';
+  const tip = document.createElement('lc-tooltip');
+  const content = document.createElement('lc-tooltip-content');
+  tip.dataset.hl = content.dataset.hl = id;
+  tip.setAttribute('direction', 'top');
+  tip.setAttribute('type', 'system');
+  content.textContent = '找到对局后等待 4 秒再自动接受。期间可手动拒绝，或点「本次手动」跳过本次自动接受。提交后能否撤回由服务器决定。';
+  tip.append(content);
   box.addEventListener('click', event => event.stopPropagation());
   input.checked = checked;
   input.onchange = () => onChange(input.checked);
-  box.append(input, label);
+  box.append(input, label, tip);
 
   root.querySelector(selector)?.append(box);
   const observer = new MutationObserver(records => {

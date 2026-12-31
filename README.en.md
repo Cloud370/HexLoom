@@ -53,9 +53,23 @@ Add a leading dot to the plugin name directly under `plugins/`. Rename `quick-st
 
 Put a project in `plugins/your-plugin/`. No manifest or priority settings are required. CSS loads early. Optional `preload.js` can register RCP hooks before the DOM exists. The project's `index.js` waits for both DOM readiness and its own preload to succeed. Projects start independently. Failed or timed-out preloads skip only their own next entry. Single-file plugins at the root still work.
 
-Both default exports receive the same `{ id, lcu, hook }`. Scope DOM markers and Shadow CSS with the directory name `id`. Prefer `lcu.rcp` and event subscriptions. For method interception use `hook(target, method, handler)`. Handlers run in plugin ID order and can be removed independently. Call `next(...args)` to continue the chain. Omitting it short-circuits the call. See the [plugin guide](skills/hexloom/SKILL.md).
+Both default exports receive the same `{ id, lcu, hook, files }`. Scope DOM markers and Shadow CSS with the directory name `id`. Prefer `lcu.rcp` and event subscriptions. For method interception use `hook(target, method, handler)`. Handlers run in plugin ID order and can be removed independently. Call `next(...args)` to continue the chain. Omitting it short-circuits the call. See the [plugin guide](skills/hexloom/SKILL.md).
 
 Plugins share a page and permissions. Global writes, broad CSS rules and competing changes to the same UI can still conflict. Early loading is best effort relative to first paint and client modules. Safe Mode skips all user plugins.
+
+### Plugin capabilities
+
+| Capability | Usage |
+|---|---|
+| Styles and assets | Use `theme.css`, `style.css` or `index.css` and resolve bundled resources with `new URL('./bg.jpg', import.meta.url).href`. |
+| Native UI | Create the client's own custom elements. See the [component examples](recipes/wallpaper/README.md#原生组件用法) for dropdowns, buttons, checkboxes and tooltips. |
+| Lifecycle and events | Use `lcu.rcp` for module initialization. `lcu.onGameflowPhase` and `lcu.onEvent` return unsubscribe functions. |
+| Shadow styles and wallpaper | Use `lcu.shadowCss.set/remove` for component styles and `lcu.wallpaper.set/clear` for the shared background. |
+| User files | `await files.list()` returns a sorted array of `{ name, url }`. Call `await files.choose()` from a button click for a new list or `null` on cancellation. |
+
+Directory plugins can read regular files directly inside `plugins/<id>/files/` on demand. Subdirectories, file symlinks, names starting with a dot or underscore, and writes are excluded. Use `fetch(url)` for data or a media element for streaming with Range requests. Plugins filter extensions. Keep current content if reading fails.
+
+Picking a folder on a local fixed drive saves `files_dir.<id>` in `%LOCALAPPDATA%\HexLoom\hexloom.conf`. Remove that line and restart UX to reset. Plugins share the client environment, so choose a dedicated directory without private files.
 
 ## Starter Recipes
 
@@ -63,6 +77,7 @@ Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\p
 
 - [Quick start (experimental)](recipes/quick-start/README.md) uses `preload.js` to prepare the mode picker or restore your lobby. Promotions load when you open Home.
 - [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked. Once enabled, you have four seconds to decline before it accepts a match.
+- [Transparent wallpaper](recipes/wallpaper/README.md) shows a local video or image during loading and keeps the navigation and friends list translucent. Drop a file into `files/` and reload.
 
 ## Shortcuts
 

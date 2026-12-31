@@ -239,7 +239,7 @@ function readyCheckHarness() {
   const modal = { append(node) { node.isConnected = true; button = node; } };
   document.querySelector = () => modal;
   document.createElement = () => ({
-    dataset: {}, addEventListener() {}, toggleAttribute() {},
+    dataset: {}, addEventListener() {}, toggleAttribute() {}, setAttribute() {},
     append(input) { this.input = input; }, querySelector() { return this.input; },
     remove() { this.isConnected = false; },
   });
@@ -346,4 +346,103 @@ test('auto-accept respects cancellation, stale timers, manual responses and roun
     await pending;
     assert.deepEqual(h.posts, [], scenario);
   }
+});
+
+test('file lists are requested only on demand and a cancelled picker leaves the caller alone', async () => {
+  let api, chosen = false;
+  const requests = [];
+  const document = Object.assign(new EventTarget(), { readyState: 'complete' });
+  const window = {};
+  runInNewContext(loader, {
+    document, window, console, setTimeout, clearTimeout, setInterval() {},
+    fetch: async (url, options) => {
+      if (url.endsWith('manifest.json')) return { ok: true, json: () => ({ js: [{ path: '测试/index.js', mtime: 1 }] }) };
+      requests.push([url, options.method || 'GET']);
+      if (options.method === 'POST') return { ok: true, status: chosen ? 200 : 204 };
+      return { ok: true, json: () => ['a #1.txt'] };
+    },
+    load: async url => url.endsWith('lcu.js') ? {} : { default(ctx) { api = ctx.files; } },
+  });
+  await tick();
+  assert.equal(requests.length, 0);
+  const dir = 'https://plugins/__hexloom/files/' + encodeURIComponent('测试') + '/';
+  assert.equal((await api.list())[0].url, dir + 'a%20%231.txt');
+  assert.equal(await api.choose(), null);
+  chosen = true;
+  assert.equal((await api.choose())[0].name, 'a #1.txt');
+  assert.deepEqual(requests.map(r => r[1]), ['GET', 'POST', 'POST', 'GET']);
+});
+
+test('CSS edits and disable clean up a reconstructed head, even before the first load callback', async () => {
+  let css = [{ path: 'a/theme.css', mtime: 1 }];
+  const live = new Set();
+  function link() {
+    return {
+      dataset: {}, after(node) { live.add(node); },
+      get isConnected() { return live.has(this); },
+      remove() { live.delete(this); },
+    };
+  }
+  const document = {
+    readyState: 'complete', head: { appendChild(node) { live.add(node); } },
+    createElement: link, querySelectorAll: () => live,
+  };
+  const window = {};
+  runInNewContext(loader, {
+    document, window, console, CSS: { escape: x => x }, setInterval() {},
+    fetch: async () => ({ ok: true, json: () => ({ css }) }), load: async () => ({}),
+  });
+  await tick();
+  const [original] = live;
+  original.remove();
+  const clone = Object.assign(link(), { href: original.href, sheet: {} });
+  live.add(clone);
+  css[0].mtime = 2;
+  await window.HexLoom.reloadCss();
+  original.onload({ type: 'load' });
+  const next = [...live].find(node => node.href.endsWith('=2'));
+  next.onload({ type: 'load' });
+  assert.deepEqual([...live], [next]);
+  css = [];
+  await window.HexLoom.reloadCss();
+  assert.equal(live.size, 0);
+});
+
+test('wallpaper filters non-media, preserves playback on cancel, and ignores stale events', async () => {
+  const source = read('../recipes/wallpaper/preload.js')
+    .replace('export default function', '(function')
+    .replace('export default async function', '(async function')
+    .replace("import('./panel.js')", 'getPanel()');
+  let player, library;
+  const saved = new Map();
+  const init = runInNewContext(source + ')', {
+    document: { readyState: 'complete', getElementById: () => player },
+    localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
+    getPanel: () => ({ default(id, lcu, lib) { library = lib; } }),
+  });
+  const wallpaper = {
+    clear() { if (player) player.isConnected = false; player = null; },
+    set({ url }) {
+      this.clear();
+      player = Object.assign(new EventTarget(), { url, localName: 'video', isConnected: true, dataset: {} });
+    },
+  };
+  const entries = ['one.txt', 'a.mp4', 'b.WEBM'].map(name => ({ name, url: name }));
+  await init({ id: 'wallpaper', files: { list: async () => entries }, lcu: { wallpaper } });
+  const first = player;
+  first.dispatchEvent(new Event('playing'));
+  assert.equal(first.url, 'a.mp4');
+  await library.refresh(Promise.resolve(null));
+  assert.equal(player, first);
+  library.step(1);
+  first.dispatchEvent(new Event('error'));
+  player.dispatchEvent(new Event('playing'));
+  assert.equal(player.url, 'b.WEBM');
+  assert.equal(saved.get('hexloom.wallpaper.file'), 'b.WEBM');
+  await assert.rejects(library.refresh(Promise.reject(Error('read error'))));
+  assert.equal(player.url, 'b.WEBM');
+  player.dispatchEvent(new Event('error'));
+  player.dispatchEvent(new Event('error'));
+  assert.equal(player, null);
+  assert.equal(library.index, -1);
 });

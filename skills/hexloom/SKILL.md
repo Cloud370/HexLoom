@@ -69,6 +69,10 @@ import { rcp, onEvent, onGameflowPhase, shadowCss, wallpaper } from 'https://plu
 - `shadowCss.set(id, cssText)` / `shadowCss.remove(id)`: Inject Constructable Stylesheets into existing and future Shadow Roots (navigation bar, scrollbars, video widgets).
 - `wallpaper.set({ url, opacity, blur, dimInChampSelect, pauseInGame })` / `wallpaper.clear()`: Mount a persistent bottom-layer image/video wallpaper that automatically pauses during `InProgress` for zero in-game FPS impact.
 
+### Optional local files
+
+The initializer can use `{ files }` without a manifest. `await files.list()` returns a sorted array of `{ name, url }` for files directly inside the project's `files/` folder. Read with `fetch(url)` or assign the URL to a media element. Filter types in the plugin. No recursion, writing or arbitrary system paths. Dot and underscore prefixes are skipped. Only call `await files.choose()` on user action. It shows a Windows folder chooser and returns the new list, or null on cancellation. If access fails, keep the current content. The selected directory persists in `hexloom.conf` under `files_dir.<project-id>`. Choose a dedicated folder. Other plugins share the same page and can read these files. Do not use it for secrets.
+
 ## 4. Live LCU API Spec & CDP Workflow
 
 Ensure HexLoom is installed and League Client is open (`cdp_port = 9222` in `hexloom.conf`). Scripts require Python 3.10+ (zero external packages) and live in `scripts/` inside your installed Skill folder (`%LOCALAPPDATA%\HexLoom\skills\hexloom\scripts\`, or `skills/hexloom/scripts/` in the source repo).

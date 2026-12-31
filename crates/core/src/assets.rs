@@ -3,6 +3,8 @@ use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use hexloom_cef_sys::{
@@ -13,6 +15,7 @@ use hexloom_cef_sys::{
 };
 
 use crate::config::Config;
+use crate::files;
 use crate::{is_safe_mode, log_info, log_warn};
 
 const LCU_BUS_JS: &str = include_str!("lcu.js");
@@ -181,14 +184,22 @@ fn build_manifest_json(plugins_dir: &Path) -> Vec<u8> {
         if i > 0 {
             json.push(',');
         }
-        json.push_str(&format!("{{\"path\":\"{}\",\"mtime\":{}}}", json_escape(p), m));
+        json.push_str(&format!(
+            "{{\"path\":\"{}\",\"mtime\":{}}}",
+            json_escape(p),
+            m
+        ));
     }
     json.push_str("],\"js\":[");
     for (i, (p, m)) in js_entries.iter().enumerate() {
         if i > 0 {
             json.push(',');
         }
-        json.push_str(&format!("{{\"path\":\"{}\",\"mtime\":{}}}", json_escape(p), m));
+        json.push_str(&format!(
+            "{{\"path\":\"{}\",\"mtime\":{}}}",
+            json_escape(p),
+            m
+        ));
     }
     json.push_str("]}");
     json.into_bytes()
@@ -267,14 +278,95 @@ struct ResourceStateInner {
     source: BodySource,
 }
 
-struct ResourceState(UnsafeCell<ResourceStateInner>);
+struct ResourceState(UnsafeCell<ResourceStateInner>, OnceLock<Arc<AtomicU16>>);
 
 unsafe fn read_header(request: *mut cef_request_t, name: &str) -> Option<String> {
     let get_hdr = (*request).get_header_by_name?;
     let k = CefUtf16::new(name);
     let raw = get_hdr(request, k.as_cef_str().as_ptr());
     let s = CefScopedStr::from_raw(raw).to_string_lossy();
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+// CEF open callbacks are designed to be resumed asynchronously. Only the
+// callback moves to the picker thread, never a request or the handler state.
+struct OpenCallback(CefRef<cef_callback_t>);
+unsafe impl Send for OpenCallback {}
+impl OpenCallback {
+    fn finish(self) {
+        if let Some(cont) = self.0.cont {
+            unsafe { cont(self.0.as_ptr()) }
+        }
+    }
+}
+
+// 0 means CEF cancelled the request. Only the Windows chooser supplies a path.
+fn pick_directory(id: &str, status: &AtomicU16) -> u16 {
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+    };
+    if unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) } < 0 {
+        return 500;
+    }
+    let hwnd = crate::window::MAIN_HWND.load(Ordering::Acquire) as _;
+    let title =
+        format!("HexLoom · {id}  选择专用文件夹。插件可读取其中的文件，请勿选择含私人资料的目录。");
+    let chosen = unsafe { hexloom_host::browse_folder(hwnd, &title) };
+    unsafe { CoUninitialize() };
+    let Some(dir) = chosen else {
+        return 204;
+    };
+    if !hexloom_host::is_local_fixed_drive_path(&dir)
+        || dir.parent().is_none()
+        || fs::read_dir(&dir).is_err()
+    {
+        return 400;
+    }
+    let Ok(mut dirs) = Config::get().file_dirs.write() else {
+        return 500;
+    };
+    if status.load(Ordering::Acquire) == 0 {
+        return 204;
+    }
+    let key = id.to_lowercase();
+    if hexloom_host::save_config_key(&format!("files_dir.{key}"), dir.to_string_lossy()).is_err() {
+        return 500;
+    }
+    dirs.insert(key, dir);
+    200
+}
+
+fn choose_directory(id: String, cb: CefRef<cef_callback_t>, status: Arc<AtomicU16>) -> bool {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::AcqRel) {
+        return false;
+    }
+    let callback = OpenCallback(cb);
+    let result = std::thread::Builder::new().spawn(move || {
+        let code = pick_directory(&id, &status);
+        OPEN.store(false, Ordering::Release);
+        if status
+            .compare_exchange(102, code, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            callback.finish();
+        }
+    });
+    if result.is_err() {
+        OPEN.store(false, Ordering::Release);
+    }
+    result.is_ok()
+}
+
+unsafe extern "C" fn rh_cancel(self_: *mut cef_resource_handler_t) {
+    let obj = CefObject::<cef_resource_handler_t, ResourceState>::from_raw(self_);
+    if let Some(status) = obj.state.1.get() {
+        status.store(0, Ordering::Release);
+    }
 }
 
 unsafe extern "C" fn rh_open(
@@ -285,7 +377,7 @@ unsafe extern "C" fn rh_open(
 ) -> i32 {
     // Adopt transferred references so CEF objects never leak
     let req_ref = CefRef::from_raw_owned(request);
-    let _cb_ref = CefRef::from_raw_owned(callback);
+    let cb = CefRef::from_raw_owned(callback);
 
     let obj = CefObject::<cef_resource_handler_t, ResourceState>::from_raw(self_);
     let state = &mut *obj.state.0.get();
@@ -300,7 +392,52 @@ unsafe extern "C" fn rh_open(
             let without_origin = full_url.strip_prefix("https://plugins").unwrap_or("");
             let path_only = without_origin.split('?').next().unwrap_or("");
             let range_header = read_header(req_ptr, "Range");
-            let plugins_dir = &Config::get().plugins_dir;
+            let config = Config::get();
+            let plugins_dir = &config.plugins_dir;
+            let files_path = path_only.strip_prefix("/__hexloom/files/");
+            if let Some(project) = files_path.and_then(|p| p.strip_suffix("/")) {
+                let method = req
+                    .get_method
+                    .map(|f| CefScopedStr::from_raw(f(req_ptr)).to_string_lossy());
+                if method.as_deref() == Some("POST") {
+                    let id = percent_decode(project);
+                    let local = origin_hdr
+                        .as_deref()
+                        .and_then(|s| s.strip_prefix("https://127.0.0.1:"))
+                        .is_some_and(|port| port.parse::<u16>().is_ok());
+                    if !is_safe_mode()
+                        && local
+                        && !handle_request.is_null()
+                        && files::project_path(plugins_dir, &id).is_some()
+                    {
+                        let status = obj.state.1.get_or_init(|| Arc::new(AtomicU16::new(102)));
+                        *handle_request = 0;
+                        if cb.is_some_and(|cb| choose_directory(id, cb, status.clone())) {
+                            return 1;
+                        }
+                        status.store(403, Ordering::Release);
+                    }
+                    state.status = 403;
+                    state.status_text = "Forbidden";
+                    if !handle_request.is_null() {
+                        *handle_request = 1;
+                    }
+                    return 1;
+                }
+            }
+            let resource = files_path.and_then(|path| {
+                if is_safe_mode() {
+                    return None;
+                }
+                let (project, file) = path.split_once('/')?;
+                let id = percent_decode(project);
+                let dir = files::directory(
+                    plugins_dir,
+                    &id,
+                    config.file_dirs.read().ok()?.get(&id.to_lowercase()),
+                )?;
+                Some((dir, percent_decode(file)))
+            });
 
             if path_only == "/__hexloom/manifest.json" {
                 let bytes = build_manifest_json(plugins_dir);
@@ -328,11 +465,62 @@ unsafe extern "C" fn rh_open(
                 // Safe mode denies serving user plugin assets
                 state.status = 403;
                 state.status_text = "Forbidden";
-            } else if let Some(file_path) = resolve_safe_path(plugins_dir, path_only) {
+            } else if let Some((dir, _)) = resource.as_ref().filter(|(_, n)| n.is_empty()) {
+                let Ok(names) = files::list(dir) else {
+                    state.status = 500;
+                    state.status_text = "Cannot read directory";
+                    if !handle_request.is_null() {
+                        *handle_request = 1;
+                    }
+                    return 1;
+                };
+                let names = names
+                    .iter()
+                    .map(|n| format!("\"{}\"", json_escape(n)))
+                    .collect::<Vec<_>>();
+                let bytes = format!("[{}]", names.join(",")).into_bytes();
+                state.status = 200;
+                state.status_text = "OK";
+                state.mime = "application/json; charset=utf-8";
+                state.content_length = bytes.len() as i64;
+                state.range_end_excl = bytes.len() as u64;
+                state.source = BodySource::Memory(bytes);
+            } else if let Some(project) = files_path.and_then(|p| p.strip_suffix("/")) {
+                let id = percent_decode(project);
+                if files::project_path(plugins_dir, &id).is_some()
+                    && config
+                        .file_dirs
+                        .read()
+                        .is_ok_and(|dirs| !dirs.contains_key(&id.to_lowercase()))
+                {
+                    state.status = 200;
+                    state.status_text = "OK";
+                    state.mime = "application/json; charset=utf-8";
+                    state.content_length = 2;
+                    state.range_end_excl = 2;
+                    state.source = BodySource::Memory(b"[]".to_vec());
+                } else {
+                    state.status = 403;
+                    state.status_text = "Directory unavailable";
+                }
+            } else if let Some(file_path) = if files_path.is_some() {
+                resource.and_then(|(dir, name)| files::resolve(&dir, &name))
+            } else {
+                resolve_safe_path(plugins_dir, path_only)
+            } {
                 match File::open(&file_path) {
                     Ok(file) => {
                         let total = file.metadata().map(|m| m.len()).unwrap_or(0);
-                        state.mime = mime_for_path(&file_path);
+                        let mime = mime_for_path(&file_path);
+                        state.mime = if files_path.is_some()
+                            && !(mime.starts_with("video/")
+                                || mime.starts_with("audio/")
+                                || (mime.starts_with("image/") && mime != "image/svg+xml"))
+                        {
+                            "application/octet-stream"
+                        } else {
+                            mime
+                        };
                         state.cursor = 0;
 
                         if let Some(ref hdr) = range_header {
@@ -419,28 +607,50 @@ unsafe extern "C" fn rh_get_response_headers(
 
         let cc_k = CefUtf16::new("Cache-Control");
         let cc_v = CefUtf16::new("no-store");
-        set_header(resp_ptr, cc_k.as_cef_str().as_ptr(), cc_v.as_cef_str().as_ptr(), 1);
+        set_header(
+            resp_ptr,
+            cc_k.as_cef_str().as_ptr(),
+            cc_v.as_cef_str().as_ptr(),
+            1,
+        );
 
         let ar_k = CefUtf16::new("Accept-Ranges");
         let ar_v = CefUtf16::new("bytes");
-        set_header(resp_ptr, ar_k.as_cef_str().as_ptr(), ar_v.as_cef_str().as_ptr(), 1);
+        set_header(
+            resp_ptr,
+            ar_k.as_cef_str().as_ptr(),
+            ar_v.as_cef_str().as_ptr(),
+            1,
+        );
 
         if let Some(ref cr) = state.content_range {
             let cr_k = CefUtf16::new("Content-Range");
             let cr_v = CefUtf16::new(cr);
-            set_header(resp_ptr, cr_k.as_cef_str().as_ptr(), cr_v.as_cef_str().as_ptr(), 1);
+            set_header(
+                resp_ptr,
+                cr_k.as_cef_str().as_ptr(),
+                cr_v.as_cef_str().as_ptr(),
+                1,
+            );
         }
     }
 
+    let (status, text) = match obj.state.1.get().map(|s| s.load(Ordering::Acquire)) {
+        Some(200) => (200, "OK"),
+        Some(204) => (204, "No Content"),
+        Some(400) => (400, "Invalid directory"),
+        Some(_) => (500, "Folder selection failed"),
+        None => (state.status, state.status_text),
+    };
     if let Some(set_status) = resp.set_status {
-        set_status(resp_ptr, state.status);
+        set_status(resp_ptr, status);
     }
     if let Some(set_text) = resp.set_status_text {
-        let t = CefUtf16::new(state.status_text);
+        let t = CefUtf16::new(text);
         set_text(resp_ptr, t.as_cef_str().as_ptr());
     }
 
-    if state.status == 200 || state.status == 206 {
+    if status == 200 || status == 206 {
         if let Some(set_err) = resp.set_error {
             set_err(resp_ptr, ERR_NONE);
         }
@@ -611,24 +821,28 @@ unsafe extern "C" fn factory_create(
 
     let mut raw = cef_resource_handler_t::default();
     raw.open = Some(rh_open);
+    raw.cancel = Some(rh_cancel);
     raw.get_response_headers = Some(rh_get_response_headers);
     raw.skip = Some(rh_skip);
     raw.read = Some(rh_read);
 
     CefObject::into_raw(
         raw,
-        ResourceState(UnsafeCell::new(ResourceStateInner {
-            status: 404,
-            status_text: "Not Found",
-            mime: "application/octet-stream",
-            cors_origin: None,
-            content_length: 0,
-            content_range: None,
-            range_start: 0,
-            range_end_excl: 0,
-            cursor: 0,
-            source: BodySource::Empty,
-        })),
+        ResourceState(
+            UnsafeCell::new(ResourceStateInner {
+                status: 404,
+                status_text: "Not Found",
+                mime: "application/octet-stream",
+                cors_origin: None,
+                content_length: 0,
+                content_range: None,
+                range_start: 0,
+                range_end_excl: 0,
+                cursor: 0,
+                source: BodySource::Empty,
+            }),
+            OnceLock::new(),
+        ),
     )
 }
 

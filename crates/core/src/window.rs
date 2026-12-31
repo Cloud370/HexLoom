@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::config::Config;
 use crate::log_info;
 
-static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+pub(crate) static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 
 const DWMSBT_MAINWINDOW: u32 = 2;

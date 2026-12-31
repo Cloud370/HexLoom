@@ -29,3 +29,10 @@ body:has(#lol-uikit-layer-manager .modal:not(:empty), .dialog-alert, [aria-modal
   top: calc(100% + 22px);
   min-width: 148px;
 }
+
+lc-tooltip-content[data-hl="auto-accept"] {
+  text-align: left;
+  display: block;
+  width: 264px;
+  white-space: normal;
+}

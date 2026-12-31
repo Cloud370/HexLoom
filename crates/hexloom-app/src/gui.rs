@@ -14,7 +14,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     FW_SEMIBOLD, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::Com::{
-    CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -23,10 +23,6 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
-};
-use windows_sys::Win32::UI::Shell::{
-    SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
-    BROWSEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetClientRect, GetMessageW,
@@ -1394,31 +1390,6 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
     EndPaint(hwnd, &ps);
 }
 
-unsafe fn browse_folder(owner: HWND, zh: bool) -> Option<PathBuf> {
-    let title = to_wide(if zh {
-        "请选择包含 LeagueClientUx.exe 的目录"
-    } else {
-        "Select LeagueClient folder (containing LeagueClientUx.exe)"
-    });
-    let mut bi: BROWSEINFOW = std::mem::zeroed();
-    bi.hwndOwner = owner;
-    bi.lpszTitle = title.as_ptr();
-    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-    let pidl = SHBrowseForFolderW(&mut bi);
-    if pidl.is_null() {
-        return None;
-    }
-    let mut buf = [0u16; 1024];
-    let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
-    CoTaskMemFree(pidl as *const c_void);
-    if ok != 0 {
-        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
-    } else {
-        None
-    }
-}
-
 fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAction {
     state.footer_note = None;
     let zh = state.cfg.lang_zh;
@@ -1623,7 +1594,11 @@ unsafe fn run_deferred(hwnd: HWND, action: DeferredAction, zh: bool) {
     match action {
         DeferredAction::None => {}
         DeferredAction::BrowseFolder => {
-            if let Some(dir) = browse_folder(hwnd, zh) {
+            if let Some(dir) = hexloom_host::browse_folder(hwnd, if zh {
+                "请选择包含 LeagueClientUx.exe 的目录"
+            } else {
+                "Select LeagueClient folder (containing LeagueClientUx.exe)"
+            }) {
                 let live = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState;
                 if !live.is_null() {
                     apply_selected_dir(hwnd, &mut *live, dir);

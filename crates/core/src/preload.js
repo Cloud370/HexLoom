@@ -6,7 +6,7 @@
   const LCU_BUS_URL = 'https://plugins/__hexloom/lcu.js';
   const JS_INIT_TIMEOUT_MS = 10000;
 
-  // path -> { activeLink, pendingLink, mtime, pendingMtime, gen }
+  // path -> { activeLink, pendingLink, mtime, pendingMtime }
   const cssNodes = new Map();
   const hooks = new WeakMap();
   let initialJsTriggered = false;
@@ -54,96 +54,50 @@
   }
 
   function applyCssList(entries) {
-    const activePaths = new Set();
-    for (const { path, mtime } of entries) {
-      activePaths.add(path);
-      const entry = cssNodes.get(path);
-      const href = encodePluginUrl(path, mtime);
-
-      if (!entry) {
-        const link = stylesheet(path, href);
-        const record = {
-          activeLink: null,
-          pendingLink: link,
-          mtime: -1,
-          pendingMtime: mtime,
-          gen: 1,
-        };
-        cssNodes.set(path, record);
-        link.onload = () => {
-          const cur = cssNodes.get(path);
-          if (!cur || cur.gen !== 1) {
-            link.remove();
-            return;
-          }
-          cur.activeLink = link;
-          cur.pendingLink = null;
-          cur.mtime = mtime;
-          cur.pendingMtime = null;
-          console.info('%c HexLoom ', 'background:#0f172a;color:#38bdf8;font-weight:bold', `CSS loaded: ${path}`);
-        };
-        link.onerror = () => {
-          const cur = cssNodes.get(path);
-          link.remove();
-          if (cur && cur.gen === 1) {
-            cur.pendingLink = null;
-            cur.pendingMtime = null;
-          }
-        };
-        ensureHead().appendChild(link);
-      } else if (entry.mtime !== mtime && entry.pendingMtime !== mtime) {
-        // Cancel any earlier in-flight replacement so out-of-order loads cannot orphan links
-        if (entry.pendingLink) {
-          entry.pendingLink.remove();
+    const wanted = new Set(entries.map(e => e.path));
+    for (const [path, entry] of cssNodes) {
+      // The client sometimes reconstructs <head> before a load event. Keep one
+      // usable copy until its replacement loads. Stale callbacks check identity.
+      if ((entry.activeLink && !entry.activeLink.isConnected) ||
+          (entry.pendingLink && !entry.pendingLink.isConnected) || !wanted.has(path)) {
+        const copies = [...document.querySelectorAll('link[data-hexloom-css="' + CSS.escape(path) + '"]')];
+        const current = wanted.has(path) && copies.find(link => link.sheet &&
+          link.href === (entry.pendingLink || entry.activeLink)?.href);
+        const keep = current || (wanted.has(path) && copies.find(link => link.sheet));
+        for (const link of copies) if (link !== keep) link.remove();
+        if (!keep) cssNodes.delete(path);
+        else {
+          entry.mtime = keep.href === entry.pendingLink?.href ? entry.pendingMtime : entry.mtime;
+          entry.activeLink = keep;
           entry.pendingLink = null;
-        }
-        const gen = ++entry.gen;
-        entry.pendingMtime = mtime;
-
-        const next = stylesheet(path, href);
-        entry.pendingLink = next;
-
-        next.onload = () => {
-          const cur = cssNodes.get(path);
-          if (!cur || cur.gen !== gen) {
-            next.remove();
-            return;
-          }
-          if (cur.activeLink && cur.activeLink !== next) {
-            cur.activeLink.remove();
-          }
-          cur.activeLink = next;
-          cur.pendingLink = null;
-          cur.mtime = mtime;
-          cur.pendingMtime = null;
-          console.info('%c HexLoom ', 'background:#0f172a;color:#34d399;font-weight:bold', `CSS hot-reloaded: ${path}`);
-        };
-        next.onerror = () => {
-          const cur = cssNodes.get(path);
-          next.remove();
-          if (cur && cur.gen === gen) {
-            cur.pendingLink = null;
-            cur.pendingMtime = null;
-          }
-          console.warn('[HexLoom] CSS reload failed, keeping previous stylesheet:', path);
-        };
-
-        if (entry.activeLink && entry.activeLink.parentNode) {
-          entry.activeLink.after(next);
-        } else {
-          ensureHead().appendChild(next);
+          entry.pendingMtime = null;
         }
       }
     }
-
-    for (const [path, entry] of cssNodes.entries()) {
-      if (!activePaths.has(path)) {
-        entry.gen += 1;
-        if (entry.pendingLink) entry.pendingLink.remove();
-        if (entry.activeLink) entry.activeLink.remove();
-        cssNodes.delete(path);
-        console.info('%c HexLoom ', 'background:#0f172a;color:#fbbf24;font-weight:bold', `CSS removed: ${path}`);
-      }
+    for (const { path, mtime } of entries) {
+      const entry = cssNodes.get(path) || {};
+      if (entry.pendingMtime === mtime) continue;
+      entry.pendingLink?.remove();
+      entry.pendingLink = entry.pendingMtime = null;
+      if (entry.mtime === mtime) continue;
+      const link = stylesheet(path, encodePluginUrl(path, mtime));
+      cssNodes.set(path, entry);
+      entry.pendingLink = link;
+      entry.pendingMtime = mtime;
+      link.onload = link.onerror = event => {
+        if (cssNodes.get(path) !== entry || entry.pendingLink !== link || !link.isConnected) return;
+        entry.pendingLink = entry.pendingMtime = null;
+        if (event.type === 'error') {
+          link.remove();
+          console.warn('[HexLoom] CSS load failed:', path);
+          return;
+        }
+        entry.activeLink?.remove();
+        entry.activeLink = link;
+        entry.mtime = mtime;
+      };
+      if (entry.activeLink) entry.activeLink.after(link);
+      else ensureHead().appendChild(link);
     }
   }
 
@@ -234,8 +188,24 @@
     }
   }
 
+  function projectFiles(id) {
+    const base = 'https://plugins/__hexloom/files/' + encodeURIComponent(id) + '/';
+    async function list() {
+      const res = await fetch(base, { cache: 'no-store' });
+      if (!res.ok) throw Error('Cannot list files: ' + res.status);
+      return (await res.json()).map(name => ({ name, url: base + encodeURIComponent(name) }));
+    }
+    async function choose() {
+      const res = await fetch(base, { method: 'POST' });
+      if (res.status === 204) return null;
+      if (!res.ok) throw Error('Cannot choose folder: ' + res.status);
+      return list();
+    }
+    return Object.freeze({ list, choose });
+  }
+
   async function startProject({ id, preload, main }) {
-    const context = Object.freeze({ id, lcu: await busReady, hook: hook.bind(null, id) });
+    const context = Object.freeze({ id, lcu: await busReady, hook: hook.bind(null, id), files: projectFiles(id) });
     if (preload && !(await runEntry(preload, context))) return;
     if (main) {
       await domReady;

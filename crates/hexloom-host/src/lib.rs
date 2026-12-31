@@ -43,6 +43,36 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const DRIVE_FIXED: u32 = 3;
 
+/// Display a folder chooser on a COM STA thread.
+///
+/// # Safety
+/// The caller must provide a valid owner HWND or null, and initialize COM.
+pub unsafe fn browse_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
+        BROWSEINFOW,
+    };
+    let title: Vec<_> = title.encode_utf16().chain([0]).collect();
+    let mut bi: BROWSEINFOW = std::mem::zeroed();
+    bi.hwndOwner = owner;
+    bi.lpszTitle = title.as_ptr();
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    let pidl = SHBrowseForFolderW(&mut bi);
+    if pidl.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 1024];
+    let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
+    CoTaskMemFree(pidl as *const std::ffi::c_void);
+    if ok != 0 {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+    } else {
+        None
+    }
+}
+
 /// Unique marker embedded inside `hexloom-entry-version` (never exported as a PE symbol).
 pub const HEXLOOM_DLL_MARKER: &[u8] = b"HEXLOOM_VERSION_PROXY_V1";
 
@@ -100,7 +130,7 @@ fn build_plugins_agents_md(skill_dir: &Path, plugins_dir: &Path) -> String {
          Quick rules:\n\
          - You can query live LCU REST routes and request/response schemas directly from the running client via `dump_lcu_help.py --search` / `--describe`.\n\
          - CSS files (`*.css`, `*/theme.css`, `*/style.css`, `*/index.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
-         - Use one folder per plugin. Optional `preload.js` runs early. `index.js` waits for its preload and DOM readiness. Use `{{ id, lcu, hook }}` from the default initializer. Reload JS with `cdp.py reload` or `Ctrl+Shift+R`.\n\
+         - Use one folder per plugin. Optional `preload.js` runs early. `index.js` waits for its preload and DOM readiness. Use `{{ id, lcu, hook, files }}` from the default initializer. Reload JS with `cdp.py reload` or `Ctrl+Shift+R`.\n\
          - Temporarily disable a plugin by adding a leading dot to its top-level folder or file (e.g. `quick-start/` to `.quick-start/`). Remove the dot to restore it. The `_` prefix also works. For JS, reload the page after either change.\n"
     )
 }
@@ -296,7 +326,7 @@ fn unique_stamp() -> String {
 }
 
 pub(crate) fn format_config_value(key: &str, val: &str) -> String {
-    if matches!(key, "league_dir" | "plugins_dir") {
+    if matches!(key, "league_dir" | "plugins_dir") || key.starts_with("files_dir.") {
         let sanitized = val.replace('"', "");
         format!("\"{sanitized}\"")
     } else {
