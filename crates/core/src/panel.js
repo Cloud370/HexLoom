@@ -9,7 +9,24 @@ function element(tag, text) {
   return node;
 }
 
+function waitFor(root, selector) {
+  const found = root.querySelector(selector);
+  if (found) return found;
+  return new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const node = root.querySelector(selector);
+      if (!node) return;
+      observer.disconnect();
+      resolve(node);
+    });
+    observer.observe(root, { childList: true, subtree: true });
+  });
+}
+
 export default async function mount({ storage, menuItems, projectMenu, hotkeys, js = [], autoUpdate }) {
+  // DOMContentLoaded can precede the client's language and UI kit.
+  const sidebar = await waitFor(document.body, '.rcp-fe-viewport-sidebar');
+  await waitFor(sidebar, bar);
   const zh = document.documentElement.lang.startsWith('zh');
   const tr = (cn, en) => zh ? cn : en;
   const shortcut = hotkeys ? 'Alt + H' : tr('右键点击版本号', 'Right-click the version');
@@ -332,8 +349,7 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
   }
   function toggle() {
     if (panel.isConnected) return close();
-    const sidebar = document.querySelector('.rcp-fe-viewport-sidebar');
-    if (!sidebar?.querySelector(bar) || document.querySelector(blocked)) return;
+    if (!sidebar.isConnected || !sidebar.querySelector(bar) || document.querySelector(blocked)) return;
     try { closeChild?.(); } catch (error) { console.warn('[HexLoom] Panel cleanup failed', error); }
     closeChild = null;
     const heading = element('header', 'HexLoom');
@@ -370,18 +386,10 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
   function place() {
     if (hidden) {
       if (icon.isConnected) icon.remove();
-    } else if (!icon.isConnected) document.querySelector(bar)?.before(icon);
+    } else if (!icon.isConnected) sidebar.querySelector(bar)?.before(icon);
   }
-  const observer = new MutationObserver(attach);
-  function attach() {
-    const sidebar = document.querySelector('.rcp-fe-viewport-sidebar');
-    if (!sidebar) return;
-    observer.disconnect();
-    place();
-    new MutationObserver(place).observe(sidebar, { childList: true, subtree: true });
-  }
-  observer.observe(document.body, { childList: true, subtree: true });
-  attach();
+  place();
+  new MutationObserver(place).observe(sidebar, { childList: true, subtree: true });
   document.addEventListener('contextmenu', event => {
     if (!event.target.closest?.(bar)) return;
     event.preventDefault();

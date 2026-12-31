@@ -156,6 +156,38 @@ test('panel mounts once even when navigation never reports readiness', async () 
   }
 });
 
+test('panel reads the client language only after the friends bar appears', async () => {
+  let bar, onMutation;
+  const sidebar = { querySelector() { return bar; } };
+  const document = {
+    body: { querySelector() { return sidebar; } },
+    documentElement: { lang: '' },
+    createElement() { return { dataset: {}, append() {}, setAttribute() {} }; },
+    head: { append() {} }, addEventListener() {},
+  };
+  const mount = runInNewContext(read('../crates/core/src/panel.js')
+    .replace('export default async function', 'async function') + '\nmount', {
+    document, window: { addEventListener() {} },
+    MutationObserver: class {
+      constructor(fn) { onMutation = fn; }
+      observe() {}
+      disconnect() {}
+    },
+  });
+  let label;
+  const done = mount({
+    storage: { get: async () => false },
+    projectMenu(id) { return { action(text) { if (id === 'open-plugins') label = text; } }; },
+  });
+  await tick();
+  assert.equal(label, undefined);
+  document.documentElement.lang = 'zh-CN';
+  bar = { before() {} };
+  onMutation();
+  await done;
+  assert.equal(label, '插件目录');
+});
+
 test('welcome waits for an idle, visible lobby and persists once across fresh loads', async () => {
   const saved = new Map(), cards = [];
   let loaded = 0, phase, mutation, splash = true, fail = true;
@@ -641,7 +673,8 @@ test('file lists are requested only on demand and a cancelled picker leaves the 
       if (options.method === 'POST') return { ok: true, status: chosen ? 200 : 204 };
       return { ok: true, json: () => ['a #1.txt'] };
     },
-    load: async url => url.endsWith('lcu.js') ? {} : { default(ctx) { api = ctx.files; } },
+    load: async url => url.endsWith('panel.js') ? { default() {} } :
+      url.endsWith('lcu.js') ? {} : { default(ctx) { api = ctx.files; } },
   });
   await tick();
   assert.equal(requests.length, 0);
@@ -670,7 +703,8 @@ test('CSS edits and disable clean up a reconstructed head, even before the first
   const window = {};
   runInNewContext(loader, {
     document, window, console, CSS: { escape: x => x }, setInterval() {},
-    fetch: async () => ({ ok: true, json: () => ({ css }) }), load: async () => ({}),
+    fetch: async () => ({ ok: true, json: () => ({ css }) }),
+    load: async url => url.endsWith('panel.js') ? { default() {} } : {},
   });
   await tick();
   const [original] = live;
