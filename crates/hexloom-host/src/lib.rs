@@ -101,7 +101,7 @@ fn build_plugins_agents_md(skill_dir: &Path, plugins_dir: &Path) -> String {
          - You can query live LCU REST routes and request/response schemas directly from the running client via `dump_lcu_help.py --search` / `--describe`.\n\
          - CSS files (`*.css`, `*/theme.css`, `*/style.css`, `*/index.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
          - Use one folder per plugin. Optional `preload.js` runs early. `index.js` waits for its preload and DOM readiness. Use `{{ id, lcu, hook }}` from the default initializer. Reload JS with `cdp.py reload` or `Ctrl+Shift+R`.\n\
-         - Temporarily disable a plugin by adding a leading dot to its top-level folder or file (e.g. `quiet-start/` to `.quiet-start/`). Remove the dot to restore it. The `_` prefix also works. For JS, reload the page after either change.\n"
+         - Temporarily disable a plugin by adding a leading dot to its top-level folder or file (e.g. `quick-start/` to `.quick-start/`). Remove the dot to restore it. The `_` prefix also works. For JS, reload the page after either change.\n"
     )
 }
 

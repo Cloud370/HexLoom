@@ -44,7 +44,7 @@
 
 ### 临时禁用插件
 
-在 `plugins/` 下给插件名加一个点，例如把 `quiet-start/` 改成 `.quiet-start/`，整个插件就会被跳过。单文件插件同样适用，例如 `theme.css` 改成 `.theme.css`。去掉点即可恢复。原有的 `_` 前缀仍然有效。
+在 `plugins/` 下给插件名加一个点，例如把 `quick-start/` 改成 `.quick-start/`，整个插件就会被跳过。单文件插件同样适用，例如 `theme.css` 改成 `.theme.css`。去掉点即可恢复。原有的 `_` 前缀仍然有效。
 
 - **纯 CSS 插件**在大厅可见且未进入对局时，改名或保存后约 1 秒自动生效。
 - **含 JS 的插件**在停用、恢复或修改 JS 后，按 `Ctrl + Shift + R` 刷新大厅即可，无需重启客户端。仅改名不会停止已运行的脚本。
@@ -59,13 +59,15 @@
 
 ## 示例插件（Recipes）
 
-直接把 [`recipes/`](recipes/) 里的示例放进插件目录（默认 `%LOCALAPPDATA%\HexLoom\plugins\`）即可生效：
+从 [`recipes/`](recipes/) 选一个目录，整份复制到 `%LOCALAPPDATA%\HexLoom\plugins\`。保留目录名，含 JS 的示例按 `Ctrl + Shift + R` 加载。每个示例都能单独使用。
 
-- [quiet-start](recipes/quiet-start/preload.js) 延迟加载活动主页，空闲时在加载期间提前准备模式选择，已有房间时保留房间。CEF 缓存路径修复由默认开启的 `optimized_client` 提供，无需安装示例。
-- [quick-load](recipes/quick-load/)（实验性）在房间成员和控件或模式卡片已就绪时直接显示原生页面。提前读取选人和精彩集锦的本地翻译。保留原生加载锁、排队和错误提示。复制整个目录即可试用，改名为 `.quick-load` 后刷新即可关闭。可与 `quiet-start` 分开使用。
-- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css)：极简大厅 CSS 主题示例
-- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js)：本地视频/图片动态壁纸（进游戏自动暂停）
-- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js)：纯界面只读的大厅阶段小徽章
+| 想实现的功能 | 示例 | 可以学到什么 |
+|---|---|---|
+| 空闲直达模式选择，有房间就回房间 | [快速启动（实验性）](recipes/quick-start/README.md) | 提前加载、一次性导航钩子、首屏交接 |
+| 在房间勾选自动接受，保留手动拒绝时间 | [自动接受](recipes/auto-accept/README.md) | 原生复选框、准备确认事件和取消计时 |
+| 显示大厅、选人等阶段 | [阶段提示](recipes/phase-indicator/index.js) | 订阅游戏状态，离开时取消订阅 |
+| 使用自己的图片或视频 | [动态壁纸](recipes/live-wallpaper/index.js) | 相对路径、本地资源、对局时暂停 |
+| 修改大厅配色 | [主题示例](recipes/minimal-theme/theme.css) | CSS 变量和热重载 |
 
 ## 快捷键
 

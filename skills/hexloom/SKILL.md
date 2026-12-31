@@ -28,10 +28,10 @@ plugins/
 ├── auto-accept/
 │   ├── preload.js      # Optional early ESM for RCP hooks, no DOM assumptions
 │   └── index.js        # Auto-loaded ES Module; optional `export default ({ lcu }) => ...`
-└── .quiet-start/       # Temporarily disabled project
+└── .quick-start/       # Temporarily disabled project
 ```
 
-- **Temporary disable** — Add a leading dot to a project directory or single file directly under `plugins/` (e.g. `quiet-start/` → `.quiet-start/` or `theme.css` → `.theme.css`). Remove the dot to restore it. The `_` prefix also works. Leave files inside a project in place.
+- **Temporary disable** — Add a leading dot to a project directory or single file directly under `plugins/` (e.g. `quick-start/` → `.quick-start/` or `theme.css` → `.theme.css`). Remove the dot to restore it. The `_` prefix also works. Leave files inside a project in place.
 - **CSS files** (`*.css` at root or `theme.css` / `style.css` / `index.css` in a subfolder) hot-reload automatically in place (~1s polling while the lobby is visible and not in-game).
 - **Early loading** is automatic for CSS and opt-in for JS via `preload.js` in a subfolder. Register RCP hooks synchronously and check the return value of `preInit`. The DOM may not exist yet. Early modules start independently and can race client initialization, other plugins and first paint. Keep early CSS small and scope it with `:root:has(link[data-hl="my-theme/theme.css"])`. Regular JS entries wait for DOM readiness. Both phases have identical permissions.
 - **JS files** (`*.js` / `*.mjs` at root or `preload.js` / `index.js` in a subfolder) run as ES Modules once on page load. After adding, editing, disabling, or re-enabling JS, **reload the page** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`). Renaming alone leaves running scripts active.

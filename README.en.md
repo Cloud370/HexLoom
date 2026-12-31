@@ -44,7 +44,7 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
 
 ### Temporarily disable a plugin
 
-Add a leading dot to the plugin name directly under `plugins/`. Rename `quiet-start/` to `.quiet-start/` to skip the entire project, or `theme.css` to `.theme.css` for a single-file plugin. Remove the dot to enable it again. The `_` prefix still works.
+Add a leading dot to the plugin name directly under `plugins/`. Rename `quick-start/` to `.quick-start/` to skip the entire project, or `theme.css` to `.theme.css` for a single-file plugin. Remove the dot to enable it again. The `_` prefix still works.
 
 - **CSS-only plugins** update about a second after you rename or save them while the lobby is visible and you're out of game.
 - **Plugins with JS** need a lobby reload after disabling, enabling, or editing JS. Press `Ctrl + Shift + R` without restarting the client. Renaming alone leaves running scripts active.
@@ -59,13 +59,15 @@ Plugins share a page and permissions. Global writes, broad CSS rules and competi
 
 ## Starter Recipes
 
-Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):
+Copy one folder from [`recipes/`](recipes/) into `%LOCALAPPDATA%\HexLoom\plugins\`. Keep its name and press `Ctrl + Shift + R` to load JavaScript. Each example works independently.
 
-- [quiet-start](recipes/quiet-start/preload.js) defers the activity home page, prepares mode selection during startup when idle and preserves existing lobbies. The CEF cache path fix ships separately under `optimized_client`, enabled by default.
-- [quick-load](recipes/quick-load/) (experimental) reveals the native lobby or mode picker once its content and controls are ready. It also warms local translations for champion select and highlights. Startup locks, login queues and error messages stay in place. Copy the directory to try it. Rename it to `.quick-load` and reload to turn it off. It works independently of `quiet-start`.
-- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css) — minimal lobby CSS theme
-- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js) — local video/image wallpaper (auto-pauses in-game)
-- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js) — UI-only gameflow phase badge
+| Goal | Example | Technique |
+|---|---|---|
+| Open the mode picker when idle or return to an existing lobby | [Quick start (experimental)](recipes/quick-start/README.md) | Early loading, a one-shot navigation hook and screen readiness |
+| Toggle automatic match acceptance in the lobby | [Auto accept](recipes/auto-accept/README.md) | Native checkbox, ready-check events and cancellation |
+| Show the current gameflow phase | [Phase indicator](recipes/phase-indicator/index.js) | Subscribe to events and clean up |
+| Use your own image or video | [Live wallpaper](recipes/live-wallpaper/index.js) | Relative asset URLs and automatic pause in-game |
+| Change the lobby colors | [Minimal theme](recipes/minimal-theme/theme.css) | CSS variables and hot reload |
 
 ## Shortcuts
 

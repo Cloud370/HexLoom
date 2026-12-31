@@ -1,12 +1,12 @@
 /* Only affect normal loading. Keep queue position, cancellation and errors. */
-:root:has(meta[data-hl="quick-load"])
+:root:has(meta[data-hl="quick-start"])
   .lol-loading-screen-default-state:has(.lol-loading-screen-login-queue-status-container.hidden)
   :is(.lol-loading-screen-progress-bar-container, .lol-loading-screen-progress-bar-text, .lol-loading-screen-spinner) {
   visibility: hidden;
 }
 
 /* A second normal splash can appear with its progress bar still hidden. */
-:root:has(meta[data-hl="quick-load"][data-ready]) body >
+:root:has(meta[data-hl="quick-start"][data-ready]) body >
   .lol-loading-screen-container.lol-loading-screen-default-state:has(.lol-loading-screen-progress-bar-container):has(.lol-loading-screen-login-queue-status-container.hidden) {
   opacity: 0;
   pointer-events: none;
@@ -14,13 +14,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:has(meta[data-hl="quick-load"][data-ready]) body > .lol-loading-screen-container.lol-loading-screen-default-state {
+  :root:has(meta[data-hl="quick-start"][data-ready]) body > .lol-loading-screen-container.lol-loading-screen-default-state {
     transition: none;
   }
 }
 
 /* The room fades these in behind the splash, sometimes after LCU unlocks. */
-:root:has(meta[data-hl="quick-load"][data-ready])
+:root:has(meta[data-hl="quick-start"][data-ready])
   [data-screen-name="rcp-fe-lol-parties"]
   :is(.parties-lower-section-fade-in, .lobby-banner .lobby-banner-contents, .footer-container:has(.find-match-button)) {
   opacity: 1 !important;

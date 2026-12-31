@@ -78,7 +78,9 @@ jobs:
       - name: Verify JS and Python syntax
         shell: pwsh
         run: |
-          foreach ($js in @("crates/core/src/preload.js", "crates/core/src/lcu.js", "recipes/quiet-start/preload.js", "recipes/live-wallpaper/index.js", "recipes/phase-indicator/index.js")) {
+          $scripts = @("crates/core/src/preload.js", "crates/core/src/lcu.js")
+          $scripts += (Get-ChildItem recipes -Recurse -File -Filter '*.js').FullName
+          foreach ($js in $scripts) {
             node --check $js
             if ($LASTEXITCODE -ne 0) { throw "JS syntax check failed: $js" }
           }

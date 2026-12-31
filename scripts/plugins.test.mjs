@@ -109,8 +109,8 @@ test('a hook cannot forward twice or undo a later external replacement', async (
   assert.equal(target.run, newer);
 });
 
-test('quiet-start handles idle, lobby, non-idle, failure and user navigation', async () => {
-  const source = read('../recipes/quiet-start/preload.js').replace('export default function', '(function');
+test('quick-start handles idle, lobby, non-idle, failure and user navigation', async () => {
+  const source = read('../recipes/quick-start/preload.js').replace('export default function', '(function');
   for (const phase of ['None', 'Lobby', 'ChampSelect', 'Matchmaking', 'ReadyCheck', 'InProgress', 'error', 'click', 'late']) {
     const calls = [];
     const document = new EventTarget();
@@ -132,7 +132,7 @@ test('quiet-start handles idle, lobby, non-idle, failure and user navigation', a
       postInit: (key, fn) => fn(key.endsWith('navigation') ? nav : party),
       get: key => key.endsWith('lock-and-load') ? { isLocked: !['click', 'late'].includes(phase) } : party,
     } };
-    const client = await boot({ 'quiet-start/preload.js': init }, false, lcu);
+    const client = await boot({ 'quick-start/preload.js': init }, false, lcu);
     assert.equal(calls.includes('play'), phase === 'None', 'only pre-open for idle startup');
     if (phase === 'click') {
       document.closest = () => true;
@@ -147,18 +147,18 @@ test('quiet-start handles idle, lobby, non-idle, failure and user navigation', a
   }
 });
 
-function quickLoad(globals) {
-  const source = read('../recipes/quick-load/preload.js').replace('export default function', '(function');
+function quickStart(globals) {
+  const source = read('../recipes/quick-start/preload.js').replace('export default function', '(function');
   const callbacks = {};
   const rcp = { postInit(name, fn) { callbacks[name] = fn; }, get: globals.get };
   const init = runInNewContext(source + ')', globals);
-  init({ id: 'quick-load', lcu: { rcp } });
+  init({ id: 'quick-start', lcu: { rcp } });
   return callbacks;
 }
 
-test('quick-load warms only installed modules without holding up RCP', async () => {
+test('quick-start warms only installed modules without holding up RCP', async () => {
   const calls = [];
-  const callbacks = quickLoad({ document: {
+  const callbacks = quickStart({ document: {
     querySelector: selector => selector.includes('lol-champ-select'),
   } });
   const libs = { getDataBinding: async id => base => ({
@@ -166,10 +166,10 @@ test('quick-load warms only installed modules without holding up RCP', async () 
   }) };
   assert.equal(callbacks['rcp-fe-common-libs'](libs), undefined);
   await tick();
-  assert.deepEqual(calls, [['quick-load', '/fe/lol-champ-select/trans.json']]);
+  assert.deepEqual(calls, [['quick-start', '/fe/lol-champ-select/trans.json']]);
 });
 
-test('quick-load waits for visible teammates and a hit-testable control, then cleans up', () => {
+test('quick-start waits for visible teammates and a hit-testable control, then cleans up', () => {
   for (const phase of ['Lobby', 'None', undefined, 'ReadyCheck', 'ChampSelect', 'timeout']) {
     const marker = { dataset: {}, remove() { this.isConnected = false; } };
     const lock = Object.freeze({ isLocked: true });
@@ -185,7 +185,7 @@ test('quick-load waits for visible teammates and a hit-testable control, then cl
     };
     const nav = { _gameflowData: { phase: phase === 'timeout' ? 'Lobby' : phase } };
     let frame, timeout, hit = null;
-    const callbacks = quickLoad({
+    const callbacks = quickStart({
       document: {
         createElement: () => marker, head: { append(node) { node.isConnected = true; } },
         elementFromPoint: () => hit,
@@ -215,5 +215,135 @@ test('quick-load waits for visible teammates and a hit-testable control, then cl
       timeout();
     }
     assert.equal(marker.isConnected, false);
+  }
+});
+
+// Exercise the recipe with a virtual clock and a mock LCU. No matchmaking calls.
+function readyCheckHarness() {
+  const source = read('../recipes/auto-accept/index.js').replace('export default function', '(function');
+  const posts = [];
+  const window = new EventTarget();
+  const document = new EventTarget();
+  let phase, update, tickTimer, now = 0, button, checkbox;
+  let observing = false, checks = 0, mutations;
+  const events = {};
+  const hall = { append(box) { checkbox = box; box.isConnected = true; } };
+  const app = {
+    contains: node => node === hall || node.isConnected,
+    querySelector() { checks++; return hall; },
+  };
+  const screen = {
+    getElement: () => app, on(key, fn) { events[key] = fn; }, off(key) { delete events[key]; },
+  };
+  const state = { state: 'InProgress', playerResponse: 'None' };
+  const modal = { append(node) { node.isConnected = true; button = node; } };
+  document.querySelector = () => modal;
+  document.createElement = () => ({
+    dataset: {}, addEventListener() {}, toggleAttribute() {},
+    append(input) { this.input = input; }, querySelector() { return this.input; },
+    remove() { this.isConnected = false; },
+  });
+  const init = runInNewContext(source + ')', {
+    document, window, performance: { now: () => now },
+    MutationObserver: class {
+      constructor(fn) { mutations = fn; }
+      observe() { observing = true; }
+      disconnect() { observing = false; }
+    },
+    setInterval(fn) { tickTimer = fn; return fn; },
+    clearInterval(fn) { if (fn === tickTimer) tickTimer = null; },
+    fetch: async (url, options) => {
+      if (options?.method === 'POST') posts.push(url.split('/').pop());
+      return { ok: true, json: async () => ({ ...state }) };
+    },
+  });
+  init({ id: 'auto-accept', lcu: {
+    rcp: { postInit: (_, fn) => fn({ _screenRoot: screen }) },
+    onGameflowPhase(fn) { phase = fn; return () => {}; },
+    onEvent(_, fn) { update = fn; return () => {}; },
+  } });
+  return {
+    posts, state, phase, window, events,
+    update(data) { update(data); },
+    get observing() { return observing; },
+    get checks() { return checks; },
+    get checkbox() { return checkbox; },
+    remount() {
+      checkbox.remove();
+      mutations([{ addedNodes: [{ nodeType: 1, matches: () => false, querySelector: () => hall }] }]);
+    },
+    set(value) { checkbox.input.checked = value; checkbox.input.onchange(); },
+    get button() { return button; },
+    async advance(ms) { now += ms; tickTimer?.(); await tick(); },
+  };
+}
+
+test('auto-accept scopes DOM work to the visible lobby and handles button replacement', () => {
+  const h = readyCheckHarness();
+  h.phase('None');
+  assert.equal(h.checks, 0);
+  h.events.hide();
+  h.phase('Lobby');
+  assert.equal(h.observing, false);
+  h.events.show();
+  h.events.show();
+  assert.equal(h.checks, 1);
+  h.set(true);
+  h.remount();
+  assert.equal(h.checkbox.isConnected, true);
+  assert.equal(h.checks, 1);
+  h.events.hide();
+  assert.equal(h.checkbox.isConnected, false);
+  assert.equal(h.observing, false);
+  h.events.show();
+  assert.equal(h.checkbox.input.checked, true);
+  h.phase('Matchmaking');
+  assert.equal(h.observing, false);
+  h.phase('None');
+  h.phase('Lobby');
+  assert.equal(h.checkbox.input.checked, false);
+  h.window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(h.events, {});
+  assert.equal(h.observing, false);
+});
+
+test('auto-accept starts off and submits once, with explicit decline only while pending', async () => {
+  const h = readyCheckHarness();
+  h.phase('ReadyCheck');
+  await h.advance(4000);
+  assert.deepEqual(h.posts, []);
+  h.phase('Lobby');
+  h.set(true);
+  h.phase('ReadyCheck');
+  await h.advance(3500);
+  assert.deepEqual(h.posts, []);
+  h.phase('ReadyCheck');
+  await h.advance(500);
+  await h.advance(300);
+  assert.deepEqual(h.posts, ['accept']);
+  h.state.playerResponse = 'Accepted';
+  h.update({ data: h.state });
+  await h.button.onclick();
+  assert.deepEqual(h.posts, ['accept', 'decline']);
+  h.phase('ChampSelect');
+  assert.equal(h.button.isConnected, false);
+});
+
+test('auto-accept respects cancellation, stale timers, manual responses and round changes', async () => {
+  for (const scenario of ['off', 'manual', 'responded', 'hidden', 'expired', 'deleted', 'changed', 'unload']) {
+    const h = readyCheckHarness();
+    h.phase('Lobby');
+    h.set(true);
+    if (scenario === 'off') h.set(false);
+    h.phase('ReadyCheck');
+    if (scenario === 'manual') h.button.onclick();
+    if (scenario === 'responded') h.state.playerResponse = 'Declined';
+    if (scenario === 'hidden') h.state.suppressUx = true;
+    if (scenario === 'deleted') h.update({ eventType: 'Delete' });
+    if (scenario === 'unload') h.window.dispatchEvent(new Event('pagehide'));
+    const pending = h.advance(scenario === 'expired' ? 8000 : 4000);
+    if (scenario === 'changed') h.phase('Matchmaking');
+    await pending;
+    assert.deepEqual(h.posts, [], scenario);
   }
 });
