@@ -1,0 +1,117 @@
+<div align="center">
+  <img src="assets/hexloom-icon.svg" width="76" height="76" alt="HexLoom" />
+  <h1>HexLoom</h1>
+  <p>Free, open-source, < 1 MB plugin tool for the League of Legends client</p>
+  <p>
+    <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE">GPL-3.0</a>
+  </p>
+</div>
+
+---
+
+**HexLoom** is a lightweight Rust tool for customizing the Windows League of Legends client—themes, live wallpapers, and JavaScript plugins—with first-class support for AI coding assistants.
+
+<p align="center">
+  <img src="assets/screenshot.png" width="380" alt="HexLoom GUI" />
+</p>
+
+## Why HexLoom
+
+- **Single `< 1 MB` executable**: No Node.js, Electron, or WebView2 required. Zero registry changes, never touches in-game binaries, and uninstalls cleanly in one click.
+- **Customize with AI in one click**: Copy the prompt into Codex, DSH, OpenCode, or any coding agent—it can inspect your live lobby and build themes, wallpapers, or tweaks for you directly.
+- **Plain web standards**: Drop in ordinary CSS (live hot-reload) or ES Module JS files. Includes a shared LCU event bus and local video wallpapers that automatically pause in-game.
+- **Works on Riot Client & CN WeGame**: Auto-detects both clients, includes F12 DevTools, Safe Mode (`Shift`), and one-click UX restart without losing your login.
+- **Verifiable open-source releases**: Every release is built from source by GitHub Actions with `SHA256SUMS.txt` and build provenance (`gh attestation verify hexloom.exe --owner Cloud370`).
+
+## Quick Start
+
+### Option A: Let AI Install It for You
+
+Copy and paste into Codex, DSH, OpenCode, or any coding agent:
+
+```text
+Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256SUMS.txt) and run `hexloom.exe install` to set it up for my League of Legends client.
+```
+
+### Option B: Manual Install (30 seconds)
+
+1. Download **`hexloom.exe`** from [Releases](https://github.com/Cloud370/HexLoom/releases) and open it.
+2. Click **Install to Client**, then launch (or restart) League of Legends.
+3. Want AI to customize your client? Make sure **Allow AI to connect to the client** is on, click **Copy AI Prompt**, paste it into your AI tool, and describe what you want:
+   - *"Give the lobby a clean dark minimal theme and hide promotional banners."*
+   - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
+   - *"Add a small corner badge showing my current lobby / champ-select phase."*
+
+> **Tip**: CSS edits apply automatically in ~1 second. After editing JS files, press `Ctrl + Shift + R` (no need to restart the client). Prefix any plugin file or folder with `_` to disable it.
+
+## Starter Recipes
+
+Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):
+
+- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css) — minimal lobby CSS theme
+- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js) — local video/image wallpaper (auto-pauses in-game)
+- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js) — UI-only gameflow phase badge
+
+## Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `F12` / `Ctrl + Shift + I` | Open standalone DevTools window |
+| `Ctrl + Shift + R` | Reload lobby UI |
+| Hold `Shift` on launch | **Safe Mode** (skip all plugins) |
+
+<details>
+<summary><strong>CLI, Configuration & Building on HexLoom (Rust / Source)</strong></summary>
+
+### CLI
+
+```powershell
+hexloom.exe status [--json]  # Detected clients, install state, and CDP status
+hexloom.exe install [dir]    # Install runtime and sync AI Skill
+hexloom.exe uninstall [dir]  # Remove runtime cleanly (keeps plugins & config)
+hexloom.exe restart-ux [dir] # Restart only client frontend UX (keeps login)
+hexloom.exe open-plugins     # Open plugins folder
+hexloom.exe copy-prompt      # Copy AI prompt to clipboard
+hexloom.exe export-skill     # Sync bundled AI Skill & helper scripts
+hexloom.exe licenses         # Print third-party license notices
+```
+
+### Configuration (`%LOCALAPPDATA%\HexLoom\hexloom.conf`)
+
+```ini
+cdp_port = 9222          # Local DevTools port (0 to disable)
+hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
+auto_devtools = false    # Open F12 automatically on launch
+optimized_client = true  # Reduce background throttling & unused Chromium modules
+super_potato = false     # Turn off UI animations
+silent_mode = false      # Prevent client from forcing topmost over other apps
+backdrop = none          # Windows 11 backdrop: none / mica / acrylic / tabbed
+# plugins_dir = C:\path\to\plugins
+```
+
+### Integrating from Rust or Other Tools
+
+- **CLI + JSON**: Call `hexloom.exe status --json` / `install` / `uninstall` / `restart-ux` from any language.
+- **Rust library (`crates/hexloom-host`)**: Add as a Git dependency to reuse client discovery, install/uninstall, config, CDP checks, and UX restart with zero `libclang` or CEF header requirements.
+
+### Building from Source
+
+```powershell
+# Windows MSVC (Rust + LLVM libclang + Windows SDK + CEF 5359 headers in third_party/cef)
+cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-entry-version
+Copy-Item target\x86_64-pc-windows-msvc\release\version.dll dist\version.dll -Force
+cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
+```
+
+```bash
+# Linux / WSL2 cross-compile (auto-fetches pinned CEF 5359 headers if missing)
+./scripts/build.sh
+```
+
+</details>
+
+## Disclaimer & License
+
+- **Independent project**: HexLoom is not affiliated with, endorsed by, or sponsored by Riot Games or Tencent.
+- **UI-layer only**: Runs strictly inside the League Client CEF UI—never modifies game match executables or anti-cheat components. Use third-party UI tools at your own discretion, and turn off the local AI connection (`127.0.0.1:9222`) when not actively using it.
+- **GPL-3.0**: Licensed under [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). Private modifications are free to use; any redistributed derivative work incorporating HexLoom must also remain open source under GPL-3.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attributions.

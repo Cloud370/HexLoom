@@ -1,117 +1,117 @@
 <div align="center">
   <img src="assets/hexloom-icon.svg" width="76" height="76" alt="HexLoom" />
   <h1>HexLoom</h1>
-  <p>Free, open-source, < 1 MB plugin tool for the League of Legends client</p>
+  <p>免费开源、不到 1 MB 的英雄联盟客户端插件工具</p>
   <p>
-    <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="LICENSE">GPL-3.0</a>
+    <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="LICENSE">GPL-3.0</a>
   </p>
 </div>
 
 ---
 
-**HexLoom** is a lightweight Rust tool for customizing the Windows League of Legends client—themes, live wallpapers, and JavaScript plugins—with first-class support for AI coding assistants.
+**HexLoom** 是一个用 **Rust** 编写的轻量级英雄联盟客户端定制工具——支持主题美化、本地动态壁纸和 JS 插件，并专门为 AI 编程助手打通了开箱即用的协作体验。
 
 <p align="center">
-  <img src="assets/screenshot.png" width="380" alt="HexLoom GUI" />
+  <img src="assets/screenshot.png" width="380" alt="HexLoom 界面预览" />
 </p>
 
-## Why HexLoom
+## 为什么用 HexLoom
 
-- **Single `< 1 MB` executable**: No Node.js, Electron, or WebView2 required. Zero registry changes, never touches in-game binaries, and uninstalls cleanly in one click.
-- **Customize with AI in one click**: Copy the prompt into Codex, DSH, OpenCode, or any coding agent—it can inspect your live lobby and build themes, wallpapers, or tweaks for you directly.
-- **Plain web standards**: Drop in ordinary CSS (live hot-reload) or ES Module JS files. Includes a shared LCU event bus and local video wallpapers that automatically pause in-game.
-- **Works on Riot Client & CN WeGame**: Auto-detects both clients, includes F12 DevTools, Safe Mode (`Shift`), and one-click UX restart without losing your login.
-- **Verifiable open-source releases**: Every release is built from source by GitHub Actions with `SHA256SUMS.txt` and build provenance (`gh attestation verify hexloom.exe --owner Cloud370`).
+- **不到 1 MB 单文件**：无需安装 Node.js、Electron 或 WebView2；不写注册表，不碰对局游戏文件，随时一键彻底卸载。
+- **一句话让 AI 帮你改客户端**：一键复制提示词给 Codex / DSH / OpenCode，AI 可直接查看运行中的大厅界面与接口，帮你写主题、设动态壁纸或做小功能。
+- **写插件就像写普通网页**：纯 CSS 改完秒级热生效，JS 支持标准 ES Module；内置共享 LCU 事件总线与本地视频动态壁纸（进游戏自动暂停，不影响帧率）。
+- **国服 WeGame / 外服全支持**：自动识别客户端目录，自带 F12 调试窗口、安全模式（按住 `Shift` 启动）和一键重启客户端界面（不掉登录）。
+- **公开可验证构建**：所有 Release 均由 GitHub Actions 从源码自动编译，附带 `SHA256SUMS.txt` 与构建溯源验证（`gh attestation verify hexloom.exe --owner Cloud370`）。
 
-## Quick Start
+## 快速开始
 
-### Option A: Let AI Install It for You
+### 方式一：复制给 AI 自动安装
 
-Copy and paste into Codex, DSH, OpenCode, or any coding agent:
+直接复制下面这段发给 Codex / DSH / OpenCode 等 AI 工具：
 
 ```text
-Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256SUMS.txt) and run `hexloom.exe install` to set it up for my League of Legends client.
+帮我从 https://github.com/Cloud370/HexLoom/releases 下载并安装 HexLoom（顺手校验下 SHA256SUMS.txt），运行 `hexloom.exe install` 部署到英雄联盟客户端。
 ```
 
-### Option B: Manual Install (30 seconds)
+### 方式二：手动安装（30 秒搞定）
 
-1. Download **`hexloom.exe`** from [Releases](https://github.com/Cloud370/HexLoom/releases) and open it.
-2. Click **Install to Client**, then launch (or restart) League of Legends.
-3. Want AI to customize your client? Make sure **Allow AI to connect to the client** is on, click **Copy AI Prompt**, paste it into your AI tool, and describe what you want:
-   - *"Give the lobby a clean dark minimal theme and hide promotional banners."*
-   - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
-   - *"Add a small corner badge showing my current lobby / champ-select phase."*
+1. 从 [Releases](https://github.com/Cloud370/HexLoom/releases) 下载 **`hexloom.exe`** 并双击打开。
+2. 点击 **安装到英雄联盟**，然后启动（或重启一次）英雄联盟客户端。
+3. 想让 AI 帮你定制界面？保持 **允许 AI 连接客户端** 开启，点击 **复制 AI 提示词** 粘贴给你的 AI 工具，直接说出想法：
+   - “把大厅改成干净的极简暗色主题，隐藏多余推广卡片”
+   - “把 `D:\wallpapers\bg.mp4` 设为大厅动态壁纸，进游戏自动暂停”
+   - “在大厅左下角加一个小标签，实时显示当前大厅/选人阶段”
 
-> **Tip**: CSS edits apply automatically in ~1 second. After editing JS files, press `Ctrl + Shift + R` (no need to restart the client). Prefix any plugin file or folder with `_` to disable it.
+> **小提示**：CSS 保存后约 1 秒自动热生效；改完 JS 按 `Ctrl + Shift + R` 页内刷新即可（不必重启客户端）。在插件文件或文件夹名前加 `_` 可临时禁用。
 
-## Starter Recipes
+## 示例插件（Recipes）
 
-Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):
+直接把 [`recipes/`](recipes/) 里的示例放进插件目录（默认 `%LOCALAPPDATA%\HexLoom\plugins\`）即可生效：
 
-- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css) — minimal lobby CSS theme
-- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js) — local video/image wallpaper (auto-pauses in-game)
-- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js) — UI-only gameflow phase badge
+- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css)：极简大厅 CSS 主题示例
+- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js)：本地视频/图片动态壁纸（进游戏自动暂停）
+- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js)：纯界面只读的大厅阶段小徽章
 
-## Shortcuts
+## 快捷键
 
-| Shortcut | Action |
+| 操作 | 效果 |
 |---|---|
-| `F12` / `Ctrl + Shift + I` | Open standalone DevTools window |
-| `Ctrl + Shift + R` | Reload lobby UI |
-| Hold `Shift` on launch | **Safe Mode** (skip all plugins) |
+| `F12` / `Ctrl + Shift + I` | 打开独立 DevTools 调试窗口 |
+| `Ctrl + Shift + R` | 刷新大厅页面 |
+| 启动客户端时按住 `Shift` | **安全模式**（跳过所有插件） |
 
 <details>
-<summary><strong>CLI, Configuration & Building on HexLoom (Rust / Source)</strong></summary>
+<summary><strong>命令行、配置文件与二次开发 / 源码构建</strong></summary>
 
-### CLI
+### 命令行（可选）
 
 ```powershell
-hexloom.exe status [--json]  # Detected clients, install state, and CDP status
-hexloom.exe install [dir]    # Install runtime and sync AI Skill
-hexloom.exe uninstall [dir]  # Remove runtime cleanly (keeps plugins & config)
-hexloom.exe restart-ux [dir] # Restart only client frontend UX (keeps login)
-hexloom.exe open-plugins     # Open plugins folder
-hexloom.exe copy-prompt      # Copy AI prompt to clipboard
-hexloom.exe export-skill     # Sync bundled AI Skill & helper scripts
-hexloom.exe licenses         # Print third-party license notices
+hexloom.exe status [--json]  # 查看客户端状态与 CDP 连接（支持 JSON 输出）
+hexloom.exe install [dir]    # 安装运行库并同步 AI Skill
+hexloom.exe uninstall [dir]  # 干净卸载（保留插件与配置）
+hexloom.exe restart-ux [dir] # 仅重启客户端界面 UX（保留登录态）
+hexloom.exe open-plugins     # 打开插件目录
+hexloom.exe copy-prompt      # 复制 AI 提示词到剪贴板
+hexloom.exe export-skill     # 导出/更新内置 AI Skill 与脚本
+hexloom.exe licenses         # 查看第三方开源许可证声明
 ```
 
-### Configuration (`%LOCALAPPDATA%\HexLoom\hexloom.conf`)
+### 配置文件（`%LOCALAPPDATA%\HexLoom\hexloom.conf`）
 
 ```ini
-cdp_port = 9222          # Local DevTools port (0 to disable)
+cdp_port = 9222          # 本地调试端口，设为 0 关闭
 hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
-auto_devtools = false    # Open F12 automatically on launch
-optimized_client = true  # Reduce background throttling & unused Chromium modules
-super_potato = false     # Turn off UI animations
-silent_mode = false      # Prevent client from forcing topmost over other apps
-backdrop = none          # Windows 11 backdrop: none / mica / acrylic / tabbed
+auto_devtools = false    # 启动客户端时自动打开 F12
+optimized_client = true  # 减少后台降频与多余浏览器模块开销
+super_potato = false     # 关闭界面动画
+silent_mode = false      # 禁止客户端在后台强行置顶
+backdrop = none          # Windows 11 窗口材质：none / mica / acrylic / tabbed
 # plugins_dir = C:\path\to\plugins
 ```
 
-### Integrating from Rust or Other Tools
+### 基于 HexLoom 二次开发
 
-- **CLI + JSON**: Call `hexloom.exe status --json` / `install` / `uninstall` / `restart-ux` from any language.
-- **Rust library (`crates/hexloom-host`)**: Add as a Git dependency to reuse client discovery, install/uninstall, config, CDP checks, and UX restart with zero `libclang` or CEF header requirements.
+- **CLI + JSON**：任意语言均可直接调用 `hexloom.exe status --json` / `install` / `uninstall` / `restart-ux`。
+- **纯 Rust 宿主库（`crates/hexloom-host`）**：直接通过 Git 依赖引入，即可复用客户端发现、安装卸载、配置管理、CDP 探测与重启 UX，不依赖 `libclang` 或 CEF 头文件。
 
-### Building from Source
+### 本地源码编译
 
 ```powershell
-# Windows MSVC (Rust + LLVM libclang + Windows SDK + CEF 5359 headers in third_party/cef)
+# Windows 原生 MSVC（需 Rust、LLVM libclang、Windows SDK 与 third_party/cef 下的 CEF 5359 头文件）
 cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-entry-version
 Copy-Item target\x86_64-pc-windows-msvc\release\version.dll dist\version.dll -Force
 cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
 ```
 
 ```bash
-# Linux / WSL2 cross-compile (auto-fetches pinned CEF 5359 headers if missing)
+# Linux / WSL2 交叉编译（缺少 CEF 头文件时会自动拉取固定版本）
 ./scripts/build.sh
 ```
 
 </details>
 
-## Disclaimer & License
+## 免责声明与开源协议
 
-- **Independent project**: HexLoom is not affiliated with, endorsed by, or sponsored by Riot Games or Tencent.
-- **UI-layer only**: Runs strictly inside the League Client CEF UI—never modifies game match executables or anti-cheat components. Use third-party UI tools at your own discretion, and turn off the local AI connection (`127.0.0.1:9222`) when not actively using it.
-- **GPL-3.0**: Licensed under [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). Private modifications are free to use; any redistributed derivative work incorporating HexLoom must also remain open source under GPL-3.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attributions.
+- **非官方项目**：HexLoom 为独立开源社区项目，与 Riot Games、腾讯及其关联公司无任何隶属或背书关系。
+- **仅作用于大厅界面**：仅运行于客户端 CEF UI 层，不修改对局游戏文件，不碰反作弊组件。使用第三方界面工具请自行评估风险；不需要调试或 AI 协作时，建议关闭本地连接开关（`127.0.0.1:9222`）。
+- **GPL-3.0 协议**：本项目依据 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）开源。个人私下修改可自由使用；任何对外二次分发或包含 HexLoom 的衍生软件均须以相同 GPL-3.0 协议完整开源。第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
