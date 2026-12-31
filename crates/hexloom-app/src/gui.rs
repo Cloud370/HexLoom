@@ -41,8 +41,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::gdip::{argb, mix_rgb, to_colorref, with_alpha, Canvas, GdiPlusGuard, PointF};
-use crate::import::Import;
 use crate::ops::{self, ClientSelection, InstallStatus, UserConfig};
+use hexloom_host::import::Import;
 
 const HEADER_ICON_64_PARGB: &[u8] = include_bytes!("../../../assets/hexloom-header-64.pargb");
 const GITHUB_ICON_32_ALPHA: &[u8] = include_bytes!("../../../assets/github-32.alpha");

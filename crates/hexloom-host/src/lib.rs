@@ -42,7 +42,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HWND_MESSAGE, SW_SHOWNORMAL,
 };
 
+#[cfg(feature = "import")]
+pub mod import;
 pub mod plugins;
+#[cfg(feature = "registry")]
+pub mod registry;
+
+pub const SUBSCRIPTION_EXAMPLES: &str = "\
+# Optional plugin sources and downloads (docs/registry.md)
+# source.demo = github:Cloud370/HexLoom-Plugin-Template
+# github_proxy = https://proxy.example.org/
+# proxy = http://127.0.0.1:7890
+# auto_update_plugins = official
+";
 
 const DRIVE_FIXED: u32 = 3;
 
@@ -317,12 +329,16 @@ fn atomic_replace_file(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 fn unique_stamp() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    // Parallel workers can observe the same Windows clock tick.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("{pid}.{nanos}")
+    format!("{pid}.{nanos}.{sequence}")
 }
 
 pub(crate) fn format_config_value(key: &str, val: &str) -> String {
@@ -344,7 +360,7 @@ fn save_config_keys(updates: &[(&str, String)]) -> Result<(), String> {
     let existing = match fs::read_to_string(&conf_path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            "# HexLoom Configuration (AI-Native CEF Runtime)\n# Restart League Client UX after changing runtime options.\n\n".into()
+            format!("# HexLoom Configuration (AI-Native CEF Runtime)\n# Restart League Client UX after changing runtime options.\n\n{SUBSCRIPTION_EXAMPLES}\n")
         }
         Err(e) => return Err(format!("Cannot read existing hexloom.conf: {e}")),
     };

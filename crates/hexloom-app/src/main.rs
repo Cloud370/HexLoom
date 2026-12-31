@@ -2,7 +2,6 @@
 
 mod gdip;
 mod gui;
-mod import;
 mod ops;
 
 pub(crate) const APP_VERSION: &str = env!("HEXLOOM_EFFECTIVE_VERSION");

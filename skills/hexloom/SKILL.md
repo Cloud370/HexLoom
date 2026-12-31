@@ -95,6 +95,8 @@ Use optional leading comments in the entry file. Omit any field. The ID always c
 // @version 1.0.0
 ```
 
+**Publishing**. Local overrides and standalone files need no metadata. For a [subscribable repository](https://github.com/Cloud370/HexLoom-Plugin-Template), include `@version X.Y.Z` on the first recognized entry and bump it for any package change. Put an optional `@author` in the same header. Use **Manage plugins → Get plugins** for signed official recipes or configured sources. Never replace a user's local plugin to resolve a name conflict. Subscription settings live in `hexloom.conf`, separately from plugin storage. See the [registry guide](https://github.com/Cloud370/HexLoom/blob/main/docs/registry.md).
+
 ### Optional menu entry
 
 For scrolling lists, use the Settings component `lol-uikit-scrollable` with `overflow-masks="enabled"`, auto height and a maximum height. Call `updateScrollableAttributes?.()` after replacing rows to refresh the native edge fades.

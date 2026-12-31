@@ -1,20 +1,19 @@
 //! Stage a drop under a hidden directory. Only confirmed projects enter the plugin list.
-use hexloom_host::plugins::{self, Plugin};
+use crate::plugins::{self, Plugin};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_ENTRIES: usize = 2048;
-const MAX_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_DEPTH: usize = 24;
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-fn valid_part(s: &str) -> bool {
+pub(crate) fn valid_part(s: &str) -> bool {
     let base = s
         .split('.')
         .next()
@@ -86,6 +85,10 @@ impl Budget {
         if file.metadata()?.len() > MAX_BYTES {
             return Err(invalid());
         }
+        self.unpack(file, dst)
+    }
+
+    fn unpack(&mut self, file: impl Read + io::Seek, dst: &Path) -> io::Result<()> {
         let mut zip = zip::ZipArchive::new(file)?;
         if zip.len() > self.entries {
             return Err(invalid());
@@ -118,6 +121,15 @@ impl Budget {
     }
 }
 
+#[cfg(feature = "registry")]
+pub(crate) fn unpack(bytes: &[u8], dst: &Path) -> io::Result<()> {
+    Budget {
+        entries: MAX_ENTRIES,
+        bytes: MAX_BYTES,
+    }
+    .unpack(io::Cursor::new(bytes), dst)
+}
+
 struct Item {
     path: PathBuf,
     id: String,
@@ -136,20 +148,20 @@ impl Drop for Import {
     }
 }
 
+pub(crate) fn existing<'a>(root: &'a Path, id: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    ["", ".", "_"].into_iter()
+        .map(move |prefix| root.join(format!("{prefix}{id}")))
+        .filter(|path| !matches!(path.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound))
+}
+
 fn occupied(root: &Path, id: &str) -> bool {
-    ["", ".", "_"].iter().any(|prefix| {
-        !matches!(root.join(format!("{prefix}{id}")).symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
-    })
+    existing(root, id).next().is_some()
 }
 
 impl Import {
     pub fn prepare(root: PathBuf, sources: Vec<PathBuf>) -> io::Result<Self> {
         fs::create_dir_all(&root)?;
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let stage = root.join(format!("..hl-import-{}-{stamp}", std::process::id()));
+        let stage = root.join(format!("..hl-import-{}", crate::unique_stamp()));
         fs::create_dir(&stage)?;
         let mut plan = Self {
             root,

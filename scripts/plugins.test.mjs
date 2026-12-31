@@ -719,3 +719,50 @@ test('wallpaper filters non-media, preserves playback on cancel, and ignores sta
   assert.equal(player, null);
   assert.equal(library.index, -1);
 });
+
+test('automatic updates leave active games alone and only signal changed scripts', async () => {
+  let phase = 'ChampSelect', updates = 0, reload;
+  const fetch = async (url, options) => {
+    if (url === '/lol-gameflow/v1/gameflow-phase') return { ok: true, json: async () => phase };
+    assert.equal(url, 'https://plugins/__hexloom/actions/registry/auto');
+    assert.equal(options.method, 'POST');
+    updates++;
+    return { ok: true, json: async () => ({ reload: ['demo'], failed: [] }) };
+  };
+  const { automatic } = runInNewContext(read('../crates/core/src/registry.js').replaceAll('export ', '') + '\n({ automatic })', { fetch });
+  await automatic(() => assert.fail('no changes while busy'));
+  assert.equal(updates, 0);
+  phase = 'Lobby';
+  await automatic(ids => { reload = ids; });
+  assert.deepEqual(reload, ['demo']);
+  assert.equal(updates, 1);
+});
+
+test('catalog rows pin the displayed package and cannot install twice or overwrite local files', async () => {
+  let rows, calls = 0;
+  const element = (tag, textContent) => ({
+    tag, textContent, dataset: {}, isConnected: true,
+    setAttribute() {}, removeAttribute() {}, append() {},
+  });
+  const fetch = async url => {
+    const command = url.split('/registry/')[1];
+    if (command === 'sources') return { ok: true, json: async () => ({ sources: ['official'] }) };
+    if (command === 'catalog/official') return { ok: true, json: async () => ({ signed: true, plugins: [
+      { id: 'demo.js', state: 'install', sha256: 'expected' },
+      { id: 'local', state: 'local' }, { id: 'edited', state: 'modified' },
+    ] }) };
+    assert.equal(command, 'install/official/demo.js/expected');
+    calls++;
+    await tick();
+    return { ok: true, json: async () => ({ installed: 'demo.js', reload: false }) };
+  };
+  const { browse } = runInNewContext(read('../crates/core/src/registry.js').replaceAll('export ', '') + '\n({ browse })', { fetch });
+  await browse({ element, tr: (_, en) => en, hint() {}, title: {}, note: {}, current: () => true,
+    showRows(items) { rows = items; }, updated(ids) { assert.equal(ids.length, 0); } });
+  await rows[1].onclick();
+  await rows[2].onclick();
+  assert.equal(calls, 0);
+  await Promise.all([rows[0].onclick(), rows[0].onclick()]);
+  assert.equal(calls, 1);
+  assert.equal(rows[0].onclick, null);
+});

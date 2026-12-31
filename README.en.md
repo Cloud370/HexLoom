@@ -91,6 +91,12 @@ Each drop accepts up to 2,048 entries, 128 MiB uncompressed and 24 levels. ZIP e
 
 For one project, zip its folder or put its entry files at the archive root to use the archive name as its ID. For a bundle, use one folder per project, optionally alongside standalone scripts and styles. [Optional header comments](skills/hexloom/SKILL.md#plugin-management) supply the display name, version and description.
 
+### Get plugins
+
+In a build with registry support (currently available from `main`), open **Manage plugins → Get plugins** to install official examples, then go back to enable them. HexLoom preserves local plugins and edits. Automatic updates are off by default.
+
+To publish your own collection, use the [repository template](https://github.com/Cloud370/HexLoom-Plugin-Template). Choose **Configure sources** and add `source.demo = github:owner/repo` or a static HTTPS directory in `hexloom.conf`. Set `auto_update_plugins = official,demo` to opt into daily updates for those sources. See the [registry guide](docs/registry.md) for proxies, mirrors and signing.
+
 ### Temporarily disable a plugin
 
 Add a leading dot to the plugin name directly under `plugins/`. Rename `quick-start/` to `.quick-start/` to skip the entire project, or `theme.css` to `.theme.css` for a single-file plugin. Remove the dot to enable it again. The `_` prefix still works.

@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-D warnings"
-          cargo test --locked -p hexloom-host --target x86_64-pc-windows-msvc
+          cargo test --locked -p hexloom-host --all-features --target x86_64-pc-windows-msvc
 
       - name: Build version.dll and single-file hexloom.exe
         shell: pwsh
@@ -79,7 +79,7 @@ jobs:
       - name: Verify JS and Python syntax
         shell: pwsh
         run: |
-          $scripts = @("crates/core/src/preload.js", "crates/core/src/lcu.js")
+          $scripts = (Get-ChildItem crates/core/src -File -Filter '*.js').FullName
           $scripts += (Get-ChildItem recipes -Recurse -File -Filter '*.js').FullName
           foreach ($js in $scripts) {
             node --check $js

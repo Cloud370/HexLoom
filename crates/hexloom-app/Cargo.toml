@@ -10,8 +10,7 @@ name = "hexloom"
 path = "src/main.rs"
 
 [dependencies]
-hexloom-host = { path = "../hexloom-host" }
-zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+hexloom-host = { path = "../hexloom-host", features = ["import"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

@@ -6,7 +6,16 @@ license.workspace = true
 repository.workspace = true
 description = "Reusable Windows host library for HexLoom: League client discovery, atomic runtime install/uninstall, config persistence, CDP liveness probing, and AI Skill sync."
 
+[features]
+import = ["dep:zip"]
+registry = ["import", "dep:serde", "dep:serde_json", "dep:sha2", "dep:ed25519-dalek"]
+
 [dependencies]
+zip = { optional = true, version = "2.4.2", default-features = false, features = ["deflate"] }
+serde = { optional = true, version = "1", features = ["derive"] }
+serde_json = { optional = true, version = "1" }
+sha2 = { optional = true, version = "0.10.9" }
+ed25519-dalek = { optional = true, version = "2.2", default-features = false, features = ["std"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Globalization",

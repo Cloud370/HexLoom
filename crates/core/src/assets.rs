@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
@@ -178,7 +179,9 @@ fn build_manifest_json(plugins_dir: &Path) -> Vec<u8> {
 
     // Minimize disclosure: do not expose local filesystem paths in manifest JSON
     let hotkeys = Config::get().hotkeys;
-    let mut json = format!("{{\"safeMode\":{safe_mode},\"hotkeys\":{hotkeys},\"css\":[");
+    let auto = Config::get().auto_update_plugins;
+    let mut json =
+        format!("{{\"safeMode\":{safe_mode},\"hotkeys\":{hotkeys},\"autoUpdate\":{auto},\"css\":[");
     for (i, (p, m)) in css_entries.iter().enumerate() {
         if i > 0 {
             json.push(',');
@@ -275,6 +278,7 @@ struct ResourceStateInner {
     /// Current stream cursor relative to file start (0 initially; updated by both Skip and Read)
     cursor: u64,
     source: BodySource,
+    reply: Option<Receiver<Vec<u8>>>,
 }
 
 struct ResourceState(UnsafeCell<ResourceStateInner>, OnceLock<Arc<AtomicU16>>);
@@ -343,6 +347,8 @@ fn pick_directory(id: &str, status: &AtomicU16) -> u16 {
 enum DesktopAction {
     Choose(String),
     SetEnabled(String, bool),
+    Registry(String, Sender<Vec<u8>>),
+    OpenConfig,
     OpenPlugins,
     OpenData,
     CopyPrompt,
@@ -354,6 +360,23 @@ impl DesktopAction {
             return 204;
         }
         let result = match self {
+            Self::Registry(command, tx) => {
+                let cfg = Config::get();
+                let bytes = hexloom_host::registry::run(&cfg.data_dir, &cfg.plugins_dir, &command);
+                let _ = tx.send(bytes);
+                return 200;
+            }
+            Self::OpenConfig => {
+                let file = Config::get().data_dir.join("hexloom.conf");
+                hexloom_host::open_path_in_shell(&file).or_else(|_| {
+                    let windows = std::env::var_os("SystemRoot").ok_or("Missing SystemRoot")?;
+                    std::process::Command::new(PathBuf::from(windows).join("System32/notepad.exe"))
+                        .arg(file)
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                })
+            }
             Self::SetEnabled(name, enabled) => {
                 return match plugins::set_enabled(&Config::get().plugins_dir, &name, enabled) {
                     Ok(()) => 204,
@@ -387,13 +410,19 @@ impl DesktopAction {
 
 fn run_action(action: DesktopAction, cb: CefRef<cef_callback_t>, status: Arc<AtomicU16>) -> bool {
     static OPEN: AtomicBool = AtomicBool::new(false);
-    if OPEN.swap(true, Ordering::AcqRel) {
+    static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+    let busy = if matches!(action, DesktopAction::Registry(..)) {
+        &DOWNLOADING
+    } else {
+        &OPEN
+    };
+    if busy.swap(true, Ordering::AcqRel) {
         return false;
     }
     let callback = OpenCallback(cb);
     let result = std::thread::Builder::new().spawn(move || {
         let code = action.run(&status);
-        OPEN.store(false, Ordering::Release);
+        busy.store(false, Ordering::Release);
         if status
             .compare_exchange(102, code, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
@@ -402,7 +431,7 @@ fn run_action(action: DesktopAction, cb: CefRef<cef_callback_t>, status: Arc<Ato
         }
     });
     if result.is_err() {
-        OPEN.store(false, Ordering::Release);
+        busy.store(false, Ordering::Release);
     }
     result.is_ok()
 }
@@ -454,9 +483,15 @@ unsafe extern "C" fn rh_open(
                     if !is_safe_mode() && local && !handle_request.is_null() {
                         let action = match command {
                             Some("open-plugins") => Some(DesktopAction::OpenPlugins),
+                            Some("open-config") => Some(DesktopAction::OpenConfig),
                             Some("open-data") => Some(DesktopAction::OpenData),
                             Some("copy-prompt") => Some(DesktopAction::CopyPrompt),
                             Some(op) => op.split_once('/').and_then(|(verb, file)| match verb {
+                                "registry" => {
+                                    let (tx, rx) = channel();
+                                    state.reply = Some(rx);
+                                    Some(DesktopAction::Registry(file.to_owned(), tx))
+                                }
                                 "enable" | "disable" => Some(DesktopAction::SetEnabled(
                                     percent_decode(file),
                                     verb == "enable",
@@ -504,6 +539,7 @@ unsafe extern "C" fn rh_open(
                 }
                 "/__hexloom/manifest.json" => Some(build_manifest_json(plugins_dir)),
                 "/__hexloom/lcu.js" => Some(include_bytes!("lcu.js").to_vec()),
+                "/__hexloom/registry.js" => Some(include_bytes!("registry.js").to_vec()),
                 "/__hexloom/panel.js" => Some(include_bytes!("panel.js").to_vec()),
                 "/__hexloom/welcome.js" => Some(include_bytes!("welcome.js").to_vec()),
                 "/__hexloom/logo.svg" => {
@@ -642,7 +678,13 @@ unsafe extern "C" fn rh_get_response_headers(
     };
     let resp_ptr = resp.as_ptr();
     let obj = CefObject::<cef_resource_handler_t, ResourceState>::from_raw(self_);
-    let state = &*obj.state.0.get();
+    let state = &mut *obj.state.0.get();
+    if let Some(bytes) = state.reply.take().and_then(|rx| rx.try_recv().ok()) {
+        state.mime = "application/json";
+        state.content_length = bytes.len() as i64;
+        state.range_end_excl = bytes.len() as u64;
+        state.source = BodySource::Memory(bytes);
+    }
 
     if let Some(set_header) = resp.set_header_by_name {
         if let Some(ref origin) = state.cors_origin {
@@ -902,6 +944,7 @@ unsafe extern "C" fn factory_create(
                 range_end_excl: 0,
                 cursor: 0,
                 source: BodySource::Empty,
+                reply: None,
             }),
             OnceLock::new(),
         ),

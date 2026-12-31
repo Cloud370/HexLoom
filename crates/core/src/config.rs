@@ -12,6 +12,7 @@ pub struct Config {
     pub file_dirs: RwLock<HashMap<String, PathBuf>>,
     pub cdp_port: u16,
     pub hotkeys: bool,
+    pub auto_update_plugins: bool,
     pub auto_devtools: bool,
     pub optimized_client: bool,
     pub super_potato: bool,
@@ -88,11 +89,18 @@ impl Config {
 
             let conf_path = data_dir.join("hexloom.conf");
             if !conf_path.exists() {
-                let _ = fs::write(&conf_path, DEFAULT_CONF_TEMPLATE);
+                let _ = fs::write(
+                    &conf_path,
+                    format!(
+                        "{DEFAULT_CONF_TEMPLATE}\n{}",
+                        hexloom_host::SUBSCRIPTION_EXAMPLES
+                    ),
+                );
             }
 
             let mut cdp_port: u16 = 9222;
             let mut hotkeys = true;
+            let mut auto_update_plugins = false;
             let mut auto_devtools = false;
             let mut optimized_client = true;
             let mut super_potato = false;
@@ -116,6 +124,7 @@ impl Config {
                                 }
                             }
                             "hotkeys" => hotkeys = parse_bool(val, hotkeys),
+                            "auto_update_plugins" => auto_update_plugins = !val.is_empty(),
                             "auto_devtools" => auto_devtools = parse_bool(val, auto_devtools),
                             "optimized_client" => {
                                 optimized_client = parse_bool(val, optimized_client)
@@ -147,6 +156,7 @@ impl Config {
                 file_dirs: RwLock::new(file_dirs),
                 cdp_port,
                 hotkeys,
+                auto_update_plugins,
                 auto_devtools,
                 optimized_client,
                 super_potato,

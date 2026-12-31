@@ -9,7 +9,7 @@ function element(tag, text) {
   return node;
 }
 
-export default async function mount({ storage, menuItems, projectMenu, hotkeys, js = [] }) {
+export default async function mount({ storage, menuItems, projectMenu, hotkeys, js = [], autoUpdate }) {
   const zh = document.documentElement.lang.startsWith('zh');
   const tr = (cn, en) => zh ? cn : en;
   const shortcut = hotkeys ? 'Alt + H' : tr('右键点击版本号', 'Right-click the version');
@@ -79,6 +79,10 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
       content: ''; width: 6px; height: 6px; margin-right: 4px;
       border: solid #c8aa6e; border-width: 1px 1px 0 0; transform: rotate(45deg);
     }
+    section[data-hl="__hexloom"] > lol-uikit-framed-dropdown { width: 100%; margin: 4px 0 8px; }
+    section[data-hl="__hexloom"] [data-package] small { color: #c8aa6e; margin-left: 6px; }
+    section[data-hl="__hexloom"] [data-package][aria-disabled=true] { cursor: default; }
+    section[data-hl="__hexloom"] [data-package][aria-disabled=true] small { color: #a09b8c; }
     section[data-hl="__hexloom"] footer {
       margin-top: 12px; border-top: 1px solid #3c3c41; padding-top: 10px;
     }
@@ -123,6 +127,15 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
   };
   const started = new Set(js.map(entry => entry.path.split('/')[0]));
   const pending = new Set();
+  let scriptsChanged = false;
+  const registry = () => import('https://plugins/__hexloom/registry.js');
+  function updated(ids) {
+    if (ids.length) scriptsChanged = true;
+    updateReload();
+  }
+  if (autoUpdate) setTimeout(() => {
+    registry().then(m => m.automatic(updated)).catch(e => console.warn('[HexLoom] Update check skipped', e));
+  }, 30000);
   let managing = null;
   const reload = element('lol-uikit-flat-button-secondary', tr('刷新客户端', 'Reload client'));
   reload.className = 'hl-reload';
@@ -131,7 +144,7 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
     catch (error) { failed(error); }
   };
   function updateReload() {
-    if (pending.size) list.after(reload);
+    if (pending.size || scriptsChanged) list.after(reload);
     else reload.remove();
   }
   function track(plugin) {
@@ -155,13 +168,37 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
     if (name || version || description) hint(row, [id, version, description].filter(Boolean).join(' · '));
     return row;
   }
+  const getPlugins = element('lol-uikit-flat-button-secondary');
+  getPlugins.className = 'hl-reload';
+  getPlugins.onclick = async () => {
+    if (managing?.browse) {
+      const r = await fetch('https://plugins/__hexloom/actions/open-config', { method: 'POST' }).catch(() => null);
+      if (!r?.ok) note.textContent = tr('请在数据目录编辑 hexloom.conf', 'Edit hexloom.conf in the data folder.');
+      return;
+    }
+    const view = managing = { browse: true };
+    const current = () => managing === view;
+    note.textContent = '';
+    title.textContent = tr('获取插件', 'Get plugins');
+    manage.textContent = tr('返回', 'Back');
+    getPlugins.textContent = tr('配置来源', 'Configure sources');
+    showRows([], tr('读取中…', 'Loading…'));
+    try {
+      const { browse } = await registry();
+      if (current()) await browse({ element, tr, hint, title, showRows, note, current, updated });
+    } catch (error) { if (current()) failed(error); }
+  };
   manage.onclick = async () => {
     note.textContent = '';
-    if (managing) {
+    panel.querySelector('lol-uikit-framed-dropdown')?.remove();
+    if (managing && !managing.browse) {
+      getPlugins.remove();
       managing = null;
       return renderPlugins();
     }
     const request = managing = {};
+    getPlugins.textContent = tr('获取插件', 'Get plugins');
+    note.before(getPlugins);
     title.style.display = '';
     title.textContent = tr('插件管理', 'Manage plugins');
     manage.textContent = tr('完成', 'Done');
