@@ -76,7 +76,7 @@ Windows 选择器记住每个插件最近选择的本地固定磁盘目录。配
 示例可独立使用。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
 
 - [快速启动（实验性）](recipes/quick-start/README.md) 用 `preload.js` 提前准备首屏。空闲时直达模式选择，有房间就回房间，点击主页才加载活动。
-- [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。默认关闭，勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
+- [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。首次默认关闭，之后记住上次选择。勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
 - [透明动态壁纸](recipes/wallpaper/README.md) 在加载时显示本地图片或视频，让顶栏和好友栏透出背景。放入文件后刷新即可。
 
 ## 快捷键

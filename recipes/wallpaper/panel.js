@@ -165,6 +165,8 @@ export default function (id, lcu, library, files) {
     :host(lol-regalia-crest-v2-element) :is(.lol-regalia-themed-level-ring, .regalia-crystal-element-container) {
       visibility: var(--hl-wallpaper-frame, visible);
     }
+    /* The collapsed invite panel has zero height but its heading still paints. */
+    :host(lol-parties-game-info-panel) .parties-game-invites-hide { overflow: hidden; }
     :host(lol-parties-status-card) .parties-status-card.open {
       background-color: var(--hl-wallpaper-open, rgb(20,60,20));
     }

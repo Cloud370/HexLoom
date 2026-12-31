@@ -1,4 +1,4 @@
-// CN 16.24. Opt in per page. No queue, lobby or champion-select actions.
+// CN 16.24. No queue, lobby or champion-select actions.
 const readyCheck = '/lol-matchmaking/v1/ready-check';
 const delay = 4;
 
@@ -18,7 +18,7 @@ function mountSwitch(root, id, checked, onChange) {
   tip.dataset.hl = content.dataset.hl = id;
   tip.setAttribute('direction', 'top');
   tip.setAttribute('type', 'system');
-  content.textContent = '找到对局后等待 4 秒再自动接受。期间可手动拒绝，或点「本次手动」跳过本次自动接受。提交后能否撤回由服务器决定。';
+  content.textContent = '找到对局后等待 4 秒再接受。期间可拒绝，或点「本次手动」跳过一次。下次进房会记住此设置。';
   tip.append(content);
   box.addEventListener('click', event => event.stopPropagation());
   input.checked = checked;
@@ -42,7 +42,14 @@ function mountSwitch(root, id, checked, onChange) {
 
 export default function ({ id, lcu }) {
   if (!lcu?.rcp) return;
+  const key = 'hexloom.' + id + '.enabled';
   let enabled = false, visible = false, phase, current, screen, unmount;
+  try { enabled = localStorage.getItem(key) === 'true'; } catch {}
+  function setEnabled(value) {
+    enabled = value;
+    try { localStorage.setItem(key, String(value)); }
+    catch { console.warn('[HexLoom] 自动接受设置仅在当前页面生效'); }
+  }
   function hide() {
     unmount?.();
     unmount = null;
@@ -52,7 +59,7 @@ export default function ({ id, lcu }) {
   function showLobby() {
     if (!visible || phase !== 'Lobby' || unmount) return;
     const root = screen?.getElement?.();
-    if (root) unmount = mountSwitch(root, id, enabled, value => { enabled = value; });
+    if (root) unmount = mountSwitch(root, id, enabled, setEnabled);
   }
   lcu.rcp.postInit('rcp-fe-lol-parties', party => {
     screen = party?._screenRoot;
@@ -112,7 +119,6 @@ export default function ({ id, lcu }) {
     stop();
     if (next === 'Lobby') return showLobby();
     hide();
-    if (next === 'None') enabled = false;
     if (!enabled || next !== 'ReadyCheck') return;
     const round = current = { until: performance.now() + delay * 1000 };
     round.off = lcu.onEvent(readyCheck, ({ data, eventType }) => {

@@ -219,7 +219,7 @@ test('quick-start waits for visible teammates and a hit-testable control, then c
 });
 
 // Exercise the recipe with a virtual clock and a mock LCU. No matchmaking calls.
-function readyCheckHarness() {
+function readyCheckHarness(saved = new Map()) {
   const source = read('../recipes/auto-accept/index.js').replace('export default function', '(function');
   const posts = [];
   const window = new EventTarget();
@@ -245,6 +245,7 @@ function readyCheckHarness() {
   });
   const init = runInNewContext(source + ')', {
     document, window, performance: { now: () => now },
+    localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
     MutationObserver: class {
       constructor(fn) { mutations = fn; }
       observe() { observing = true; }
@@ -301,10 +302,39 @@ test('auto-accept scopes DOM work to the visible lobby and handles button replac
   assert.equal(h.observing, false);
   h.phase('None');
   h.phase('Lobby');
-  assert.equal(h.checkbox.input.checked, false);
+  assert.equal(h.checkbox.input.checked, true);
   h.window.dispatchEvent(new Event('pagehide'));
   assert.deepEqual(h.events, {});
   assert.equal(h.observing, false);
+});
+
+test('auto-accept remembers both choices across reloads without saving a one-round skip', async () => {
+  const saved = new Map();
+  const first = readyCheckHarness(saved);
+  first.phase('Lobby');
+  assert.equal(first.checkbox.input.checked, false);
+  first.set(true);
+  first.phase('ReadyCheck');
+  first.button.onclick();
+  first.window.dispatchEvent(new Event('pagehide'));
+
+  const second = readyCheckHarness(saved);
+  second.phase('None');
+  second.phase('Lobby');
+  assert.equal(second.checkbox.input.checked, true);
+  second.phase('ReadyCheck');
+  await second.advance(4000);
+  assert.deepEqual(second.posts, ['accept']);
+  second.phase('Lobby');
+  second.set(false);
+  second.window.dispatchEvent(new Event('pagehide'));
+
+  const third = readyCheckHarness(saved);
+  third.phase('Lobby');
+  assert.equal(third.checkbox.input.checked, false);
+  third.phase('ReadyCheck');
+  await third.advance(4000);
+  assert.deepEqual(third.posts, []);
 });
 
 test('auto-accept starts off and submits once, with explicit decline only while pending', async () => {

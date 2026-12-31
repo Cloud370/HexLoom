@@ -76,7 +76,7 @@ Picking a folder on a local fixed drive saves `files_dir.<id>` in `%LOCALAPPDATA
 Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\plugins\`, keep its name and press `Ctrl + Shift + R` to load it.
 
 - [Quick start (experimental)](recipes/quick-start/README.md) uses `preload.js` to prepare the mode picker or restore your lobby. Promotions load when you open Home.
-- [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked. Once enabled, you have four seconds to decline before it accepts a match.
+- [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked and remembers your last choice locally. Once enabled, you have four seconds to decline before it accepts a match.
 - [Transparent wallpaper](recipes/wallpaper/README.md) shows a local video or image during loading and keeps the navigation and friends list translucent. Drop a file into `files/` and reload.
 
 ## Shortcuts
