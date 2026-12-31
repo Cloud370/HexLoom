@@ -1,0 +1,59 @@
+name: Publish plugins
+on:
+  push:
+    branches: [main]
+    paths: ['recipes/**', 'scripts/build_plugins.py', '.github/workflows/publish-plugins.yml']
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      HEXLOOM_REGISTRY_KEY:
+        required: false
+
+permissions:
+  contents: write
+concurrency: hexloom-registry
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Cloud370/HexLoom
+          ref: ${{ job.workflow_sha }}
+          path: publisher
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: published
+      - name: Prepare static branch
+        working-directory: published
+        run: |
+          ref=$(git ls-remote --heads origin refs/heads/registry)
+          if [[ -n "$ref" ]]; then
+            git fetch --depth 1 origin refs/heads/registry
+            git switch --detach FETCH_HEAD
+          else
+            git switch --orphan registry
+          fi
+      - name: Package plugins
+        env:
+          HEXLOOM_REGISTRY_KEY: ${{ secrets.HEXLOOM_REGISTRY_KEY }}
+        run: |
+          root=source/plugins
+          if [[ "$GITHUB_REPOSITORY" == Cloud370/HexLoom ]]; then root=source/recipes; fi
+          python3 publisher/scripts/build_plugins.py "$root" published
+      - name: Push changed packages
+        working-directory: published
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Publish plugins from $GITHUB_SHA"
+          git push origin HEAD:refs/heads/registry

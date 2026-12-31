@@ -1,5 +1,7 @@
 // @name 自动接受
 // @description 在房间里设置找到对局后的自动接受。
+// @version 1.0.0
+// @author Cloud370
 // CN 16.24. No queue, lobby or champion-select actions.
 const readyCheck = '/lol-matchmaking/v1/ready-check';
 const delay = 4;

@@ -1,5 +1,7 @@
 // @name 快速启动
 // @description 空闲时打开模式选择，有房间时保留房间。
+// @version 1.0.0
+// @author Cloud370
 // Tested on CN 16.24. Uses private LCU interfaces. Leave the original routing
 // alone if the expected APIs are missing. Never create, join or leave a lobby.
 const wait = () => new Promise(resolve => setTimeout(resolve, 60));

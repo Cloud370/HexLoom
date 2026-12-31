@@ -1,5 +1,7 @@
 // @name 动态壁纸
 // @description 在「外观」中切换背景和房间装饰。
+// @version 1.0.0
+// @author Cloud370
 // Only the recipe decides which files to use.
 export default async function (context) {
   const { id, lcu, files, storage } = context;

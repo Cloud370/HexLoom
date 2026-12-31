@@ -130,6 +130,7 @@ jobs:
           export LIBCLANG_PATH="$(dirname "$(find /usr/lib -name 'libclang*.so*' | head -n 1)")"
           export RUSTFLAGS="-D warnings"
           bash -n scripts/build.sh
+          python3 scripts/test_build_plugins.py
           rustc --edition 2021 --test crates/core/src/files.rs -o "$RUNNER_TEMP/files-tests"
           "$RUNNER_TEMP/files-tests"
           ./scripts/build.sh
