@@ -88,8 +88,10 @@ jobs:
         shell: pwsh
         run: |
           $expected = $env:TAG.TrimStart("v", "V")
-          $raw = .\dist\hexloom.exe status --json
-          if ($LASTEXITCODE -ne 0) { throw "CLI smoke test failed with exit code $LASTEXITCODE" }
+          $proc = Start-Process -FilePath .\dist\hexloom.exe -ArgumentList "status","--json" -NoNewWindow -Wait -PassThru -RedirectStandardOutput status.json
+          if ($proc.ExitCode -ne 0) { throw "CLI smoke test failed with exit code $($proc.ExitCode)" }
+          $raw = Get-Content -Raw status.json
+          Remove-Item status.json -Force
           $json = $raw | ConvertFrom-Json
           if ($json.version -ne $expected) { throw "CLI version mismatch: got '$($json.version)', expected '$expected'" }
           $hash = (Get-FileHash dist/hexloom.exe -Algorithm SHA256).Hash.ToLower()

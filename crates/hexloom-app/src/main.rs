@@ -7,10 +7,15 @@ mod ops;
 pub(crate) const APP_VERSION: &str = env!("HEXLOOM_EFFECTIVE_VERSION");
 
 use std::env;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::ptr;
 
-use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_UNKNOWN};
+use windows_sys::Win32::System::Console::{
+    AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
+};
 
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -38,7 +43,13 @@ fn main() {
     }
 
     unsafe {
-        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        let stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        let has_redirected_stdout = !stdout_handle.is_null()
+            && stdout_handle != INVALID_HANDLE_VALUE
+            && GetFileType(stdout_handle) != FILE_TYPE_UNKNOWN;
+        if !has_redirected_stdout {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
     }
 
     let cfg = ops::load_config();
@@ -68,7 +79,8 @@ fn main() {
                         c.running
                     ));
                 }
-                println!(
+                let _ = writeln!(
+                    io::stdout(),
                     "{{\"version\":{},\"config\":{},\"plugins\":{},\"skill\":{},\"log\":{},\"cdp\":{{\"port\":{},\"enabled\":{},\"alive\":{}}},\"clients\":[{}]}}",
                     json_escape(APP_VERSION),
                     json_escape(&conf.to_string_lossy()),
@@ -189,7 +201,7 @@ fn main() {
             }
         },
         "licenses" | "--licenses" => {
-            print!("{}", ops::THIRD_PARTY_NOTICES);
+            let _ = io::stdout().write_all(ops::THIRD_PARTY_NOTICES.as_bytes());
         }
         "export-skill" => match ops::ensure_data_layout() {
             Ok((_, _, _, skill)) => println!("[OK] Skill synced to {}", skill.display()),

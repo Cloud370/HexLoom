@@ -67,8 +67,10 @@ jobs:
         shell: pwsh
         run: |
           $expected = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $json = .\dist\hexloom.exe status --json
-          if ($LASTEXITCODE -ne 0) { throw "hexloom status --json failed with exit code $LASTEXITCODE" }
+          $proc = Start-Process -FilePath .\dist\hexloom.exe -ArgumentList "status","--json" -NoNewWindow -Wait -PassThru -RedirectStandardOutput status.json
+          if ($proc.ExitCode -ne 0) { throw "hexloom status --json failed with exit code $($proc.ExitCode)" }
+          $json = Get-Content -Raw status.json
+          Remove-Item status.json -Force
           Write-Host $json
           $parsed = $json | ConvertFrom-Json
           if ($parsed.version -ne $expected) { throw "Unexpected version: $($parsed.version) (expected $expected)" }
