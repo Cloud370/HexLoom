@@ -59,15 +59,10 @@
 
 ## 示例插件（Recipes）
 
-从 [`recipes/`](recipes/) 选一个目录，整份复制到 `%LOCALAPPDATA%\HexLoom\plugins\`。保留目录名，含 JS 的示例按 `Ctrl + Shift + R` 加载。每个示例都能单独使用。
+两个示例可独立使用。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
 
-| 想实现的功能 | 示例 | 可以学到什么 |
-|---|---|---|
-| 空闲直达模式选择，有房间就回房间 | [快速启动（实验性）](recipes/quick-start/README.md) | 提前加载、一次性导航钩子、首屏交接 |
-| 在房间勾选自动接受，保留手动拒绝时间 | [自动接受](recipes/auto-accept/README.md) | 原生复选框、准备确认事件和取消计时 |
-| 显示大厅、选人等阶段 | [阶段提示](recipes/phase-indicator/index.js) | 订阅游戏状态，离开时取消订阅 |
-| 使用自己的图片或视频 | [动态壁纸](recipes/live-wallpaper/index.js) | 相对路径、本地资源、对局时暂停 |
-| 修改大厅配色 | [主题示例](recipes/minimal-theme/theme.css) | CSS 变量和热重载 |
+- [快速启动（实验性）](recipes/quick-start/README.md) 用 `preload.js` 提前准备首屏。空闲时直达模式选择，有房间就回房间，点击主页才加载活动。
+- [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。默认关闭，勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
 
 ## 快捷键
 

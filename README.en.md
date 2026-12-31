@@ -59,15 +59,10 @@ Plugins share a page and permissions. Global writes, broad CSS rules and competi
 
 ## Starter Recipes
 
-Copy one folder from [`recipes/`](recipes/) into `%LOCALAPPDATA%\HexLoom\plugins\`. Keep its name and press `Ctrl + Shift + R` to load JavaScript. Each example works independently.
+Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\plugins\`, keep its name and press `Ctrl + Shift + R` to load it.
 
-| Goal | Example | Technique |
-|---|---|---|
-| Open the mode picker when idle or return to an existing lobby | [Quick start (experimental)](recipes/quick-start/README.md) | Early loading, a one-shot navigation hook and screen readiness |
-| Toggle automatic match acceptance in the lobby | [Auto accept](recipes/auto-accept/README.md) | Native checkbox, ready-check events and cancellation |
-| Show the current gameflow phase | [Phase indicator](recipes/phase-indicator/index.js) | Subscribe to events and clean up |
-| Use your own image or video | [Live wallpaper](recipes/live-wallpaper/index.js) | Relative asset URLs and automatic pause in-game |
-| Change the lobby colors | [Minimal theme](recipes/minimal-theme/theme.css) | CSS variables and hot reload |
+- [Quick start (experimental)](recipes/quick-start/README.md) uses `preload.js` to prepare the mode picker or restore your lobby. Promotions load when you open Home.
+- [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked. Once enabled, you have four seconds to decline before it accepts a match.
 
 ## Shortcuts
 
