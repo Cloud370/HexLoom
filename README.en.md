@@ -82,7 +82,7 @@ hexloom.exe licenses         # Print third-party license notices
 cdp_port = 9222          # Local DevTools port (0 to disable)
 hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
 auto_devtools = false    # Open F12 automatically on launch
-optimized_client = true  # Reduce background throttling & unused Chromium modules
+optimized_client = true  # Reduce throttling and resolve .. in absolute local CEF cache paths to avoid storage retries
 super_potato = false     # Turn off UI animations
 silent_mode = false      # Prevent client from forcing topmost over other apps
 backdrop = none          # Windows 11 backdrop: none / mica / acrylic / tabbed
