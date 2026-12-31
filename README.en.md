@@ -42,7 +42,12 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
    - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
    - *"Add a small corner badge showing my current lobby / champ-select phase."*
 
-> **Tip**: CSS edits apply automatically in ~1 second. After editing JS files, press `Ctrl + Shift + R` (no need to restart the client). Prefix any plugin file or folder with `_` to disable it.
+### Temporarily disable a plugin
+
+Add a leading dot to the plugin name directly under `plugins/`. Rename `quiet-start/` to `.quiet-start/` to skip the entire project, or `theme.css` to `.theme.css` for a single-file plugin. Remove the dot to enable it again. The `_` prefix still works.
+
+- **CSS-only plugins** update about a second after you rename or save them while the lobby is visible and you're out of game.
+- **Plugins with JS** need a lobby reload after disabling, enabling, or editing JS. Press `Ctrl + Shift + R` without restarting the client. Renaming alone leaves running scripts active.
 
 ### One directory per plugin
 

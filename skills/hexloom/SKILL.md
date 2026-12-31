@@ -28,12 +28,13 @@ plugins/
 ├── auto-accept/
 │   ├── preload.js      # Optional early ESM for RCP hooks, no DOM assumptions
 │   └── index.js        # Auto-loaded ES Module; optional `export default ({ lcu }) => ...`
-└── _disabled-plugin/   # Prefix with `_` or `.` to disable immediately
+└── .quiet-start/       # Temporarily disabled project
 ```
 
+- **Temporary disable** — Add a leading dot to a project directory or single file directly under `plugins/` (e.g. `quiet-start/` → `.quiet-start/` or `theme.css` → `.theme.css`). Remove the dot to restore it. The `_` prefix also works. Leave files inside a project in place.
 - **CSS files** (`*.css` at root or `theme.css` / `style.css` / `index.css` in a subfolder) hot-reload automatically in place (~1s polling while the lobby is visible and not in-game).
 - **Early loading** is automatic for CSS and opt-in for JS via `preload.js` in a subfolder. Register RCP hooks synchronously and check the return value of `preInit`. The DOM may not exist yet. Early modules start independently and can race client initialization, other plugins and first paint. Keep early CSS small and scope it with `:root:has(link[data-hl="my-theme/theme.css"])`. Regular JS entries wait for DOM readiness. Both phases have identical permissions.
-- **JS files** (`*.js` / `*.mjs` at root or `preload.js` / `index.js` in a subfolder) run as ES Modules once on initial page load. Adding, editing, or disabling JS takes effect after an **in-page reload** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`)—no UX restart required.
+- **JS files** (`*.js` / `*.mjs` at root or `preload.js` / `index.js` in a subfolder) run as ES Modules once on page load. After adding, editing, disabling, or re-enabling JS, **reload the page** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`). Renaming alone leaves running scripts active.
 - **Safe Mode**: Holding `Shift` while League Client UX starts skips all user plugins while keeping F12 and CDP online.
 
 ### One project per directory
@@ -98,7 +99,9 @@ Prefer the lightest reload step that fits your edit so DevTools and client state
 
 1. **CSS edits (instant, zero reload)**: Wait ~1s for automatic hot-reload, or force an immediate pull with `python scripts/cdp.py eval "await window.HexLoom.reloadCss()"`.
 2. **JS edits & live prototyping (sub-second, keeps DevTools open)**: Test snippets directly with `cdp.py eval`; after saving JS changes to `plugins/`, run **`python scripts/cdp.py reload`** (in-page `Page.reload` with `ignoreCache: true`) instead of restarting UX.
-3. **Full UX restart (only when needed)**: Use `python scripts/cdp.py restart-ux` **only** after changing `hexloom.conf` runtime switches, updating `version.dll`, or recovering a wedged renderer.
+3. **Full UX restart** — Use `python scripts/cdp.py restart-ux` for runtime config or DLL changes, renderer recovery, or measuring a full UX startup.
+
+For startup comparisons, keep DevTools and the initial lobby state the same across runs. Time from the restart request until the user can select a mode when idle, or until teammates and ready states are visible in an existing lobby and the controls respond. Record these scenarios separately. DOM creation, loading screen dismissal, and CPU usage alone cannot establish that the client is usable.
 
 ```bash
 # 1. Inspect viewport, layers, active screens, and loaded HexLoom manifest
@@ -113,7 +116,7 @@ python scripts/cdp.py reload
 # 4. Capture screenshot for visual verification
 python scripts/cdp.py screenshot ./lcu.png
 
-# 5. Restart only the frontend UX (preserves login; use only for config/DLL changes)
+# 5. Restart the frontend UX while preserving login
 python scripts/cdp.py restart-ux
 ```
 
