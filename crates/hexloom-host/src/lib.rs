@@ -43,6 +43,36 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const DRIVE_FIXED: u32 = 3;
 
+/// Display a folder chooser on a COM STA thread.
+///
+/// # Safety
+/// The caller must provide a valid owner HWND or null, and initialize COM.
+pub unsafe fn browse_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
+        BROWSEINFOW,
+    };
+    let title: Vec<_> = title.encode_utf16().chain([0]).collect();
+    let mut bi: BROWSEINFOW = std::mem::zeroed();
+    bi.hwndOwner = owner;
+    bi.lpszTitle = title.as_ptr();
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    let pidl = SHBrowseForFolderW(&mut bi);
+    if pidl.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 1024];
+    let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
+    CoTaskMemFree(pidl as *const std::ffi::c_void);
+    if ok != 0 {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+    } else {
+        None
+    }
+}
+
 /// Unique marker embedded inside `hexloom-entry-version` (never exported as a PE symbol).
 pub const HEXLOOM_DLL_MARKER: &[u8] = b"HEXLOOM_VERSION_PROXY_V1";
 
@@ -99,9 +129,9 @@ fn build_plugins_agents_md(skill_dir: &Path, plugins_dir: &Path) -> String {
          - Live CDP & LCU API spec scripts: `{cdp_py}` and `{dump_py}`\n\n\
          Quick rules:\n\
          - You can query live LCU REST routes and request/response schemas directly from the running client via `dump_lcu_help.py --search` / `--describe`.\n\
-         - CSS files (`*.css`, `*/theme.css`, `*/style.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
-         - JS files (`*.js`, `*/index.js`) run as standard ES Modules; after editing JS, run `cdp.py reload` (or `Ctrl+Shift+R`)—no UX restart needed.\n\
-         - Prefix folder/file names with `_` to disable without deleting (reload UI after disabling JS).\n"
+         - CSS files (`*.css`, `*/theme.css`, `*/style.css`, `*/index.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
+         - Use one folder per plugin. Optional `preload.js` runs early. `index.js` waits for its preload and DOM readiness. Use `{{ id, lcu, hook, files }}` from the default initializer. Reload JS with `cdp.py reload` or `Ctrl+Shift+R`.\n\
+         - Temporarily disable a plugin by adding a leading dot to its top-level folder or file (e.g. `quick-start/` to `.quick-start/`). Remove the dot to restore it. The `_` prefix also works. For JS, reload the page after either change.\n"
     )
 }
 
@@ -132,7 +162,6 @@ pub struct UserConfig {
     pub auto_devtools: bool,
     pub optimized_client: bool,
     pub super_potato: bool,
-    pub silent_mode: bool,
     pub backdrop: String,
     pub plugins_dir: Option<String>,
     pub last_league_dir: Option<String>,
@@ -151,7 +180,6 @@ impl Default for UserConfig {
             auto_devtools: false,
             optimized_client: true,
             super_potato: false,
-            silent_mode: false,
             backdrop: "none".into(),
             plugins_dir: None,
             last_league_dir: None,
@@ -233,7 +261,6 @@ pub fn load_config() -> UserConfig {
                             cfg.optimized_client = parse_bool(val, cfg.optimized_client)
                         }
                         "super_potato" => cfg.super_potato = parse_bool(val, cfg.super_potato),
-                        "silent_mode" => cfg.silent_mode = parse_bool(val, cfg.silent_mode),
                         "backdrop" if !val.is_empty() => cfg.backdrop = val.to_ascii_lowercase(),
                         "plugins_dir" if !val.is_empty() => cfg.plugins_dir = Some(val.into()),
                         "league_dir" if !val.is_empty() => cfg.last_league_dir = Some(val.into()),
@@ -296,7 +323,7 @@ fn unique_stamp() -> String {
 }
 
 pub(crate) fn format_config_value(key: &str, val: &str) -> String {
-    if matches!(key, "league_dir" | "plugins_dir") {
+    if matches!(key, "league_dir" | "plugins_dir") || key.starts_with("files_dir.") {
         let sanitized = val.replace('"', "");
         format!("\"{sanitized}\"")
     } else {
@@ -370,7 +397,6 @@ pub fn save_all_config(cfg: &UserConfig) -> Result<(), String> {
         ("auto_devtools", cfg.auto_devtools.to_string()),
         ("optimized_client", cfg.optimized_client.to_string()),
         ("super_potato", cfg.super_potato.to_string()),
-        ("silent_mode", cfg.silent_mode.to_string()),
         ("backdrop", cfg.backdrop.clone()),
         ("ui_lang", if cfg.lang_zh { "zh" } else { "en" }.into()),
     ];

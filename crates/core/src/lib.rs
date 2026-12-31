@@ -2,6 +2,7 @@ pub mod assets;
 pub mod browser;
 pub mod config;
 pub mod devtools;
+mod files;
 pub mod log;
 pub mod renderer;
 pub mod window;

@@ -42,15 +42,42 @@
    - “把 `D:\wallpapers\bg.mp4` 设为大厅动态壁纸，进游戏自动暂停”
    - “在大厅左下角加一个小标签，实时显示当前大厅/选人阶段”
 
-> **小提示**：CSS 保存后约 1 秒自动热生效；改完 JS 按 `Ctrl + Shift + R` 页内刷新即可（不必重启客户端）。在插件文件或文件夹名前加 `_` 可临时禁用。
+### 临时禁用插件
+
+在 `plugins/` 下给插件名加一个点，例如把 `quick-start/` 改成 `.quick-start/`，整个插件就会被跳过。单文件插件同样适用，例如 `theme.css` 改成 `.theme.css`。去掉点即可恢复。原有的 `_` 前缀仍然有效。
+
+- **纯 CSS 插件**在大厅可见且未进入对局时，改名或保存后约 1 秒自动生效。
+- **含 JS 的插件**在停用、恢复或修改 JS 后，按 `Ctrl + Shift + R` 刷新大厅即可，无需重启客户端。仅改名不会停止已运行的脚本。
+
+### 每个插件一个目录
+
+把项目放到 `plugins/你的插件名/`，无需清单或优先级设置。CSS 尽早加载。`preload.js` 可选，用于提前注册 RCP 钩子，此时 DOM 可能还不存在。`index.js` 等待 DOM 就绪和本目录的预加载成功。不同目录独立启动，预加载失败或超时只跳过本目录的后续入口。根目录的单文件插件仍可用。
+
+两个 JS 入口的默认导出共享 `{ id, lcu, hook, files }`。用目录名 `id` 区分 DOM 标记和 Shadow CSS。优先用 `lcu.rcp` 和事件订阅。需要拦截同一个方法时，用 `hook(target, method, handler)` 串接，按插件 ID 排序，返回值可单独解除该钩子。调用 `next(...args)` 交给下一个处理器，省略它会截断调用。见 [插件指南](skills/hexloom/SKILL.md)。
+
+插件共用页面和权限。直接修改全局属性、宽泛的 CSS 选择器或多个插件同时接管同一界面仍可能冲突。早加载不保证早于首帧或特定客户端模块。安全模式会跳过所有用户插件。
+
+### 插件可以使用什么
+
+| 需要的能力 | 用法 |
+|---|---|
+| 样式与资源 | 目录中的 `theme.css`、`style.css` 或 `index.css` 自动加载。随插件分发的静态资源用 `new URL('./bg.jpg', import.meta.url).href`。 |
+| 原生界面 | 直接创建客户端提供的自定义元素。下拉框、按钮、勾选框与悬停说明见[原生组件用法](recipes/wallpaper/README.md#原生组件用法)。 |
+| 生命周期与事件 | `lcu.rcp` 监听模块初始化，`lcu.onGameflowPhase` 和 `lcu.onEvent` 订阅状态变化。卸载时调用订阅返回的函数。 |
+| 组件内部样式与背景 | `lcu.shadowCss.set/remove` 管理 Shadow DOM 样式，`lcu.wallpaper.set/clear` 使用共享背景层。 |
+| 用户文件 | `await files.list()` 返回按文件名排序的 `{ name, url }` 数组。用户点击按钮时调用 `await files.choose()`，选定后返回新列表，取消返回 `null`。 |
+
+默认读取 `plugins/<目录名>/files/` 的第一层普通文件。文件类型由插件筛选，文本用 `fetch(url)` 读取，音视频支持 Range 分段请求。不会递归读取子目录或跟随文件符号链接，忽略以 `.` 或 `_` 开头的名字。按需读取，无后台扫描。目录读取失败时应保留当前内容。
+
+Windows 选择器记住每个插件最近选择的本地固定磁盘目录。配置保存在 `%LOCALAPPDATA%\HexLoom\hexloom.conf` 的 `files_dir.<目录名>`。删除该行并重启 UX 可恢复默认目录。接口只读，不会改动用户文件。插件共享同一客户端环境，**请选择专用目录，避免包含隐私资料**。
 
 ## 示例插件（Recipes）
 
-直接把 [`recipes/`](recipes/) 里的示例放进插件目录（默认 `%LOCALAPPDATA%\HexLoom\plugins\`）即可生效：
+示例可独立使用。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
 
-- [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css)：极简大厅 CSS 主题示例
-- [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js)：本地视频/图片动态壁纸（进游戏自动暂停）
-- [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js)：纯界面只读的大厅阶段小徽章
+- [快速启动（实验性）](recipes/quick-start/README.md) 用 `preload.js` 提前准备首屏。空闲时直达模式选择，有房间就回房间，点击主页才加载活动。
+- [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。首次默认关闭，之后记住上次选择。勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
+- [透明动态壁纸](recipes/wallpaper/README.md) 在加载时显示本地图片或视频，让顶栏和好友栏透出背景。放入文件后刷新即可。
 
 ## 快捷键
 
@@ -82,9 +109,8 @@ hexloom.exe licenses         # 查看第三方开源许可证声明
 cdp_port = 9222          # 本地调试端口，设为 0 关闭
 hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
 auto_devtools = false    # 启动客户端时自动打开 F12
-optimized_client = true  # 减少后台降频与多余浏览器模块开销
+optimized_client = true  # 减少后台降频，化简 CEF 本地缓存绝对路径中的 ..，避免存储初始化重试
 super_potato = false     # 关闭界面动画
-silent_mode = false      # 禁止客户端在后台强行置顶
 backdrop = none          # Windows 11 窗口材质：none / mica / acrylic / tabbed
 # plugins_dir = C:\path\to\plugins
 ```

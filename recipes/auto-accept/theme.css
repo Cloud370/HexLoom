@@ -1,0 +1,38 @@
+/* Keep the checkbox above the footer video, inside the footer's own layer. */
+.v2-footer-component:has(lol-uikit-flat-checkbox[data-hl="auto-accept"]) {
+  isolation: isolate;
+}
+
+/* Native dialogs can open without leaving the Lobby gameflow phase. */
+body:has(#lol-uikit-layer-manager .modal:not(:empty), .dialog-alert, [aria-modal="true"], dialog[open])
+  lol-uikit-flat-checkbox[data-hl="auto-accept"] {
+  display: none;
+}
+
+.find-match-button-container > lol-uikit-flat-checkbox[data-hl="auto-accept"] {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+/* Give the client's queue restrictions and warnings their usual space. */
+.v2-footer-component:has(.v2-footer-notifications > *)
+  .find-match-button-container > lol-uikit-flat-checkbox[data-hl="auto-accept"] {
+  bottom: calc(100% + 70px);
+}
+
+.ready-check-root-element > lol-uikit-flat-button-secondary[data-hl="auto-accept"] {
+  position: absolute;
+  top: calc(100% + 22px);
+  min-width: 148px;
+}
+
+lc-tooltip-content[data-hl="auto-accept"] {
+  text-align: left;
+  display: block;
+  width: 264px;
+  white-space: normal;
+}

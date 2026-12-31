@@ -112,6 +112,7 @@ name = "hexloom-core"
 version = "0.1.0"
 dependencies = [
  "hexloom-cef-sys",
+ "hexloom-host",
  "minhook",
  "windows-sys",
 ]

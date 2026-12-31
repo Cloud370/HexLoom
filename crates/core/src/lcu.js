@@ -350,7 +350,16 @@ function createBus() {
     },
     clear() {
       if (unsubPhase) { unsubPhase(); unsubPhase = null; }
-      if (bgEl) { bgEl.remove(); bgEl = null; }
+      // The client may recreate the initial DOM. Dispose its copy as well.
+      const players = new Set(document.querySelectorAll('#hexloom-wallpaper[data-hl-managed="wallpaper"]'));
+      if (bgEl) players.add(bgEl);
+      bgEl = null;
+      for (const player of players) {
+        player.pause?.();
+        player.remove();
+        player.removeAttribute('src');
+        player.load?.();
+      }
     },
   };
 

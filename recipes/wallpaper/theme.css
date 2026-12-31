@@ -1,0 +1,120 @@
+/* One media layer, darker at text-heavy edges. No full-screen blur. */
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root {
+  --hl-wallpaper-open: rgba(10, 53, 38, .38);
+  --hl-wallpaper-card: .14;
+  background: linear-gradient(180deg, rgba(1,10,19,.78), rgba(1,10,19,.64) 17%,
+    rgba(1,10,19,.19) 44%, rgba(1,10,19,.17) 60%, rgba(1,10,19,.87));
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root
+  :is(.lol-social-sidebar, .parties-background-mask) {
+  background: transparent !important;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root
+  [data-screen-name="rcp-fe-lol-parties"] .parties-background > .uikit-background-switcher {
+  opacity: 0 !important;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root
+  :is(.rcp-fe-viewport-sidebar, .navbar-blur) {
+  background: rgba(3, 12, 23, .26) !important;
+  backdrop-filter: none !important;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root
+  .rcp-fe-viewport-sidebar {
+  background: rgba(3, 12, 23, .56) !important;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root .lol-social-roster-member.offline .member-name {
+  color: #aba99f;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root .lol-social-roster-member.offline .status-message {
+  color: #949590;
+}
+/* Only plain name text needs contrast. UIKit gradient labels must not inherit a shadow. */
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root .lobby-banner .player-name__game-name {
+  text-shadow: 0 1px 2px #010a13, 0 0 5px #010a13b3;
+}
+#hexloom-wallpaper[data-hl="wallpaper"] ~ #rcp-fe-viewport-root
+  [data-screen-name="rcp-fe-lol-profiles-main"] {
+  background: #051322;
+}
+
+/* Keep the native logo and queue status; never move or unlock the loading layer. */
+#hexloom-wallpaper[data-hl="wallpaper"] ~ .lol-loading-screen-container.lol-loading-screen-default-state {
+  background: rgba(1, 10, 19, .54) !important;
+}
+:root:not(:has(meta[data-hl="quick-start"][data-ready]))
+  body:has(> .lol-loading-screen-container.lol-loading-screen-default-state)
+  > #hexloom-wallpaper[data-hl="wallpaper"] {
+  z-index: 9998 !important;
+}
+
+/* Every member, including players who join later, inherits the same decorations. */
+:root[data-hl-wallpaper-frame] .party-members-container {
+  --hl-wallpaper-frame: hidden;
+}
+:root[data-hl-wallpaper-banner] .party-members-container {
+  --hl-wallpaper-banner: hidden;
+}
+:root[data-hl-wallpaper-banner] .lobby-banner .achievement-token-container.empty {
+  visibility: hidden;
+}
+
+/* Leave the slot in the layout so the other players stay in place. */
+:root[data-hl-wallpaper-slots] .party-members-container .v2-banner-placeholder > .invite-button-container {
+  display: none;
+}
+
+/* Leave the central controls, warnings and social sidebar alone. */
+:root[data-hl-wallpaper-chat] .v2-footer-component .chat-container,
+:root[data-hl-wallpaper-progress] .v2-footer-component .invite-info-panel-container {
+  display: none;
+}
+:root:has(link[data-hl="wallpaper/theme.css"]) .v2-footer-component .chat-input:disabled::placeholder {
+  opacity: 0;
+}
+
+/* A normal flex row above the social toolbar. No overlay on the version or roster. */
+.lol-social-lower-pane-container > lol-uikit-flat-button-secondary[data-hl="wallpaper"] {
+  flex: 0 0 32px;
+  margin: 4px 6px 6px;
+}
+lc-tooltip-content[data-hl="wallpaper"] {
+  text-align: left;
+  display: block;
+  width: 248px;
+  white-space: normal;
+}
+.rcp-fe-viewport-sidebar > section[data-hl="wallpaper"] {
+  position: fixed;
+  bottom: 76px;
+  right: 6px;
+  width: 234px;
+  padding: 18px;
+  background: #010a13;
+  border: 2px solid #463714;
+  color: #a09b8c;
+  box-shadow: 0 5px 22px #0009;
+  z-index: 1;
+}
+section[data-hl="wallpaper"] h3 {
+  margin: 0 0 10px;
+  color: #f0e6d2;
+  font: 700 14px/18px var(--font-display);
+}
+section[data-hl="wallpaper"] > :is(span, small) {
+  display: block;
+  font: 12px/16px var(--font-body);
+}
+section[data-hl="wallpaper"] > lol-uikit-framed-dropdown {
+  width: 234px;
+  height: 32px;
+}
+section[data-hl="wallpaper"] > div {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+section[data-hl="wallpaper"] lol-uikit-flat-button-secondary { flex: 1; }
+section[data-hl="wallpaper"] lol-uikit-flat-checkbox { margin-bottom: 15px; }
+section[data-hl="wallpaper"] lol-uikit-flat-checkbox:last-child { margin-bottom: 0; }
+body:has(.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element)
+  .rcp-fe-viewport-sidebar > section[data-hl="wallpaper"] { display: none; }

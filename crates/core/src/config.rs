@@ -1,19 +1,20 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
     pub plugins_dir: PathBuf,
+    pub file_dirs: RwLock<HashMap<String, PathBuf>>,
     pub cdp_port: u16,
     pub hotkeys: bool,
     pub auto_devtools: bool,
     pub optimized_client: bool,
     pub super_potato: bool,
-    pub silent_mode: bool,
     pub backdrop: String,
 }
 
@@ -22,8 +23,8 @@ static CONFIG: OnceLock<Config> = OnceLock::new();
 fn default_data_dir() -> PathBuf {
     let mut buf = [0u16; 1024];
     let key: Vec<u16> = "LOCALAPPDATA\0".encode_utf16().collect();
-    let len =
-        unsafe { GetEnvironmentVariableW(key.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    let len = unsafe { GetEnvironmentVariableW(key.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) }
+        as usize;
     if len > 0 && len < buf.len() {
         PathBuf::from(String::from_utf16_lossy(&buf[..len])).join("HexLoom")
     } else {
@@ -49,9 +50,6 @@ optimized_client = true
 
 # Disable smooth scrolling and UI animations for ultra-low resource usage.
 super_potato = false
-
-# Prevent LCU from forcing itself to topmost / stealing focus aggressively.
-silent_mode = false
 
 # Windows backdrop material: none | mica | acrylic | tabbed (Windows 11 22H2+ for mica/tabbed).
 backdrop = none
@@ -98,8 +96,8 @@ impl Config {
             let mut auto_devtools = false;
             let mut optimized_client = true;
             let mut super_potato = false;
-            let mut silent_mode = false;
             let mut backdrop = String::from("none");
+            let mut file_dirs = HashMap::new();
             let mut plugins_dir = data_dir.join("plugins");
 
             if let Ok(content) = fs::read_to_string(&conf_path) {
@@ -118,16 +116,19 @@ impl Config {
                                 }
                             }
                             "hotkeys" => hotkeys = parse_bool(val, hotkeys),
-                            "auto_devtools" => {
-                                auto_devtools = parse_bool(val, auto_devtools)
-                            }
+                            "auto_devtools" => auto_devtools = parse_bool(val, auto_devtools),
                             "optimized_client" => {
                                 optimized_client = parse_bool(val, optimized_client)
                             }
                             "super_potato" => super_potato = parse_bool(val, super_potato),
-                            "silent_mode" => silent_mode = parse_bool(val, silent_mode),
                             "backdrop" if !val.is_empty() => {
                                 backdrop = val.to_ascii_lowercase();
+                            }
+                            key if key.starts_with("files_dir.") => {
+                                let path = PathBuf::from(val);
+                                if path.is_absolute() && !val.starts_with(['\\', '/']) {
+                                    file_dirs.insert(key["files_dir.".len()..].into(), path);
+                                }
                             }
                             "plugins_dir" if !val.is_empty() => {
                                 plugins_dir = PathBuf::from(val);
@@ -143,12 +144,12 @@ impl Config {
             Config {
                 data_dir,
                 plugins_dir,
+                file_dirs: RwLock::new(file_dirs),
                 cdp_port,
                 hotkeys,
                 auto_devtools,
                 optimized_client,
                 super_potato,
-                silent_mode,
                 backdrop,
             }
         })

@@ -287,6 +287,25 @@ unsafe extern "C" fn hooked_on_before_command_line(
     }
 }
 
+// Windows resolves parent components in ordinary drive paths, but Chromium
+// storage may reject the literal ".." and retry opening its databases.
+unsafe fn normalized_cache_path(raw: &cef_string_t) -> Option<CefUtf16> {
+    use std::path::{absolute, Component, Path, Prefix};
+    let value = cef_str_to_string(raw);
+    let path = Path::new(&value);
+    if !path.is_absolute() || value.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
+    let mut parts = path.components();
+    let Component::Prefix(prefix) = parts.next()? else {
+        return None;
+    };
+    if !matches!(prefix.kind(), Prefix::Disk(_)) || !parts.any(|p| p == Component::ParentDir) {
+        return None;
+    }
+    Some(CefUtf16::new(absolute(path).ok()?.to_str()?))
+}
+
 unsafe extern "C" fn hooked_cef_initialize(
     args: *const cef_main_args_t,
     settings: *const cef_settings_t,
@@ -323,6 +342,26 @@ unsafe extern "C" fn hooked_cef_initialize(
     }
 
     let orig: CefInitializeFn = std::mem::transmute(ORIG_CEF_INITIALIZE.load(Ordering::Acquire));
+    if cfg.optimized_client
+        && !settings.is_null()
+        && (*settings).size == size_of::<cef_settings_t>()
+    {
+        // CEF copies these borrowed settings during initialization. Keep both
+        // UTF-16 buffers alive through the call and leave caller memory intact.
+        let mut copy = *settings;
+        let cache = normalized_cache_path(&copy.cache_path);
+        let root = normalized_cache_path(&copy.root_cache_path);
+        if let Some(path) = &cache {
+            copy.cache_path = *path.as_cef_str();
+        }
+        if let Some(path) = &root {
+            copy.root_cache_path = *path.as_cef_str();
+        }
+        if cache.is_some() || root.is_some() {
+            log_info!("Normalized CEF cache settings");
+            return orig(args, &copy, app, windows_sandbox_info);
+        }
+    }
     orig(args, settings, app, windows_sandbox_info)
 }
 
@@ -332,6 +371,17 @@ unsafe extern "C" fn hooked_create_request_context(
 ) -> *mut cef_request_context_t {
     let orig: CefRequestContextCreateContextFn =
         std::mem::transmute(ORIG_CREATE_REQUEST_CONTEXT.load(Ordering::Acquire));
+    if Config::get().optimized_client
+        && !settings.is_null()
+        && (*settings).size == size_of::<cef_request_context_settings_t>()
+    {
+        if let Some(path) = normalized_cache_path(&(*settings).cache_path) {
+            let mut copy = *settings;
+            copy.cache_path = *path.as_cef_str();
+            log_info!("Normalized CEF request context cache path");
+            return orig(&copy, handler);
+        }
+    }
     orig(settings, handler)
 }
 
@@ -425,4 +475,33 @@ pub unsafe fn install_hooks(api: &'static LibCefApi) -> Result<(), &'static str>
 #[allow(dead_code)]
 pub fn log_hook_error(err: &str) {
     log_error!("Failed to install browser hooks: {err}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_only_parent_segments_in_absolute_drive_paths() {
+        let normalize = |s: &str| unsafe {
+            let path = CefUtf16::new(s);
+            normalized_cache_path(&path.as_cef_str())
+                .map(|p| cef_str_to_string(p.as_cef_str().as_ptr()))
+        };
+        assert_eq!(
+            normalize("D:/测试/Client/../Saved/webcache").as_deref(),
+            Some(r"D:\测试\Saved\webcache")
+        );
+        for path in [
+            "",
+            "D:/already/clean",
+            "C:/foo..bar/cache",
+            "../cache",
+            "D:../cache",
+            r"\\host\share\a\..\cache",
+            r"\\?\C:\a\..\cache",
+        ] {
+            assert_eq!(normalize(path), None, "{path}");
+        }
+    }
 }
