@@ -31,14 +31,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
     GWLP_USERDATA, IDC_ARROW, IDC_HAND, IDYES, IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONWARNING,
     MB_YESNO, MSG, SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYICON, SM_CYSCREEN, SM_CYSMICON,
-    SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_APP,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_ACTIVATEAPP, WM_APP,
     WM_CAPTURECHANGED, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+    HTCLIENT, MA_ACTIVATEANDEAT, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
     WS_MINIMIZEBOX, WS_SYSMENU, WS_VISIBLE,
 };
 
 use crate::gdip::{argb, mix_rgb, to_colorref, with_alpha, Canvas, GdiPlusGuard, PointF};
-use crate::ops::{self, DetectedClient, InstallStatus, UserConfig};
+use crate::ops::{self, ClientSelection, InstallStatus, UserConfig};
 
 const HEADER_ICON_64_PARGB: &[u8] = include_bytes!("../../../assets/hexloom-header-64.pargb");
 const GITHUB_ICON_32_ALPHA: &[u8] = include_bytes!("../../../assets/github-32.alpha");
@@ -166,9 +166,8 @@ struct HitZone {
 }
 
 struct ScanResult {
-    detected: Vec<DetectedClient>,
     status: InstallStatus,
-    cdp_alive: bool,
+    ambiguous: bool,
     selected_dir: Option<PathBuf>,
     client_running: bool,
 }
@@ -179,10 +178,11 @@ struct AppState {
     scanning: bool,
     spin_deg: f32,
     animations_enabled: bool,
+    manual_selection: bool,
     selected_dir: Option<PathBuf>,
     client_running: bool,
     status: InstallStatus,
-    cdp_alive: bool,
+    ambiguous: bool,
     footer_note: Option<(String, bool)>, // (text, is_error)
     hover: Option<HitId>,
     pressed: Option<HitId>,
@@ -217,22 +217,17 @@ fn system_animations_enabled() -> bool {
 impl AppState {
     fn new(dpi: u32) -> Self {
         let cfg = ops::load_config();
-        let saved = cfg
-            .last_league_dir
-            .as_ref()
-            .map(PathBuf::from)
-            .filter(|p| ops::is_local_fixed_drive_path(p));
-
         Self {
             dpi,
             cfg,
             scanning: true,
             spin_deg: 0.0,
             animations_enabled: system_animations_enabled(),
-            selected_dir: saved,
+            manual_selection: false,
+            selected_dir: None,
             client_running: false,
             status: InstallStatus::NotInstalled,
-            cdp_alive: false,
+            ambiguous: false,
             footer_note: None,
             hover: None,
             pressed: None,
@@ -274,6 +269,28 @@ impl AppState {
             .unwrap_or(InstallStatus::NotInstalled);
     }
 
+    // On return from WeGame, check only running processes. Never replace a manual choice.
+    fn update_running_client(&mut self, live: &[PathBuf]) -> bool {
+        self.client_running = self
+            .selected_dir
+            .as_ref()
+            .is_some_and(|dir| live.iter().any(|p| p.as_os_str().eq_ignore_ascii_case(dir)));
+        if self.manual_selection || live.is_empty() {
+            return false;
+        }
+        let ambiguous = live.len() > 1;
+        if (ambiguous && self.ambiguous) || (!ambiguous && self.client_running) {
+            return false;
+        }
+        self.selected_dir = (!ambiguous).then(|| live[0].clone());
+        self.ambiguous = ambiguous;
+        self.client_running = !ambiguous;
+        self.pressed = None;
+        self.focused = None;
+        self.refresh_status_local();
+        true
+    }
+
     fn spawn_background_scan(&mut self, hwnd: HWND) {
         self.scanning = true;
         self.spin_deg = 0.0;
@@ -283,46 +300,25 @@ impl AppState {
             }
         }
         let inbox = self.scan_inbox.clone();
-        let preferred = self.selected_dir.clone();
-        let cdp_port = self.cfg.cdp_port;
         let hwnd_raw = hwnd as isize;
 
         std::thread::spawn(move || {
-            let detected = ops::locate_league_clients();
-            let chosen = if let Some(ref pref) = preferred {
-                if ops::is_valid_league_dir(pref) {
-                    Some(pref.clone())
-                } else {
-                    detected.first().map(|d| d.path.clone())
-                }
-            } else {
-                detected.first().map(|d| d.path.clone())
+            let (selected_dir, client_running, ambiguous) = match ops::detect_league_client() {
+                ClientSelection::Found(c) => (Some(c.path), c.running, false),
+                ClientSelection::Ambiguous => (None, false, true),
+                ClientSelection::Missing => (None, false, false),
             };
-
-            let running = chosen
-                .as_ref()
-                .and_then(|p| {
-                    detected
-                        .iter()
-                        .find(|d| d.path.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy()))
-                        .map(|d| d.running)
-                })
-                .unwrap_or(false);
-
-            let status = chosen
+            let status = selected_dir
                 .as_deref()
                 .map(ops::check_install_status)
                 .unwrap_or(InstallStatus::NotInstalled);
 
-            let cdp_alive = ops::is_cdp_alive(cdp_port);
-
             if let Ok(mut guard) = inbox.lock() {
                 *guard = Some(ScanResult {
-                    detected,
                     status,
-                    cdp_alive,
-                    selected_dir: chosen,
-                    client_running: running,
+                    ambiguous,
+                    selected_dir,
+                    client_running,
                 });
             }
             unsafe {
@@ -337,11 +333,10 @@ impl AppState {
         }
         let res = self.scan_inbox.lock().ok().and_then(|mut g| g.take());
         if let Some(r) = res {
-            let _ = r.detected;
             self.selected_dir = r.selected_dir;
             self.client_running = r.client_running;
             self.status = r.status;
-            self.cdp_alive = r.cdp_alive;
+            self.ambiguous = r.ambiguous;
             self.scanning = false;
         }
     }
@@ -379,7 +374,7 @@ impl AppState {
             match res {
                 Ok(msg) => {
                     self.set_transient_note(hwnd, msg, false);
-                    self.spawn_background_scan(hwnd);
+                    self.update_running_client(&ops::running_league_dirs());
                 }
                 Err(err) => self.set_transient_note(hwnd, err, true),
             }
@@ -884,7 +879,7 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
             );
         } else {
-            let running = state.client_running || state.cdp_alive;
+            let running = state.client_running;
             let run_label = if running {
                 state.tr("运行中", "Running")
             } else {
@@ -995,6 +990,11 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             (
                 state.tr("正在查找客户端", "Searching…"),
                 state.tr("通常只需一两秒", "Takes a second or two"),
+            )
+        } else if state.ambiguous {
+            (
+                state.tr("找到多个客户端", "Multiple clients found"),
+                state.tr("请选择要使用的游戏目录", "Choose an installation"),
             )
         } else if state.selected_dir.is_none() {
             (
@@ -1142,7 +1142,11 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             (dir.to_string_lossy().into_owned(), pal.text, 294.0 * s)
         } else {
             (
-                state.tr("未找到游戏位置", "No folder selected").to_string(),
+                if state.ambiguous {
+                    state.tr("启动大厅后切回此窗口，或手动选择", "Launch the lobby and switch back, or choose a folder")
+                } else {
+                    state.tr("未找到游戏位置", "No folder selected")
+                }.to_string(),
                 pal.text3,
                 352.0 * s,
             )
@@ -1460,6 +1464,9 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
             }
         },
         HitId::RestartUx => {
+            if state.ambiguous {
+                return DeferredAction::BrowseFolder;
+            }
             state.spawn_restart_ux(hwnd);
             DeferredAction::None
         }
@@ -1513,28 +1520,22 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
 }
 
 fn apply_selected_dir(hwnd: HWND, state: &mut AppState, dir: PathBuf) {
-    let resolved = if ops::is_valid_league_dir(&dir) {
-        Some(dir)
-    } else if ops::is_valid_league_dir(&dir.join("LeagueClient")) {
-        Some(dir.join("LeagueClient"))
-    } else {
-        None
-    };
-
-    if let Some(valid) = resolved {
+    if let Some(valid) = ops::resolve_league_dir(&dir) {
         let dir_str = valid.to_string_lossy().into_owned();
-        state.selected_dir = Some(valid);
         state.cfg.last_league_dir = Some(dir_str.clone());
         if let Err(e) = ops::save_config_key("league_dir", dir_str) {
             state.set_transient_note(hwnd, e, true);
         } else {
             state.footer_note = None;
         }
+        state.manual_selection = true;
+        state.selected_dir = Some(valid);
+        state.ambiguous = false;
         state.refresh_status_local();
-        state.spawn_background_scan(hwnd);
+        state.update_running_client(&ops::running_league_dirs());
     } else {
         let msg = state
-            .tr("该目录不含 LeagueClientUx.exe", "LeagueClientUx.exe not found there")
+            .tr("未找到有效的英雄联盟客户端", "No valid League client found")
             .to_string();
         state.set_transient_note(hwnd, msg, true);
     }
@@ -1545,9 +1546,9 @@ unsafe fn run_deferred(hwnd: HWND, action: DeferredAction, zh: bool) {
         DeferredAction::None => {}
         DeferredAction::BrowseFolder => {
             if let Some(dir) = hexloom_host::browse_folder(hwnd, if zh {
-                "请选择包含 LeagueClientUx.exe 的目录"
+                "请选择游戏根目录、Game 或 LeagueClient 文件夹"
             } else {
-                "Select LeagueClient folder (containing LeagueClientUx.exe)"
+                "Select the game root, Game or LeagueClient folder"
             }) {
                 let live = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState;
                 if !live.is_null() {
@@ -1608,6 +1609,26 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState;
     match msg {
         WM_ERASEBKGND => 1,
+        // The activation click was aimed at the old target or action.
+        WM_MOUSEACTIVATE if !ptr.is_null() && (lparam as u32 & 0xffff) == HTCLIENT => {
+            let state = &mut *ptr;
+            if !state.scanning
+                && !state.restarting_ux
+                && state.update_running_client(&ops::running_league_dirs())
+            {
+                InvalidateRect(hwnd, ptr::null(), 0);
+                return MA_ACTIVATEANDEAT as LRESULT;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_ACTIVATEAPP if wparam != 0 && !ptr.is_null() => {
+            let state = &mut *ptr;
+            if !state.scanning && !state.restarting_ux {
+                state.update_running_client(&ops::running_league_dirs());
+                InvalidateRect(hwnd, ptr::null(), 0);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_SCAN_DONE if !ptr.is_null() => {
             (*ptr).apply_scan_result(hwnd);
             InvalidateRect(hwnd, ptr::null(), 0);
@@ -1901,5 +1922,37 @@ pub fn run_gui() {
         if com_hr >= 0 {
             CoUninitialize();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_back_follows_the_live_client_until_a_manual_choice() {
+        let mut state = AppState::new(96);
+        let old = std::env::temp_dir().join("hexloom-old-client");
+        let live = std::env::temp_dir().join("hexloom-live-client");
+        state.selected_dir = Some(old.clone());
+        state.pressed = Some(HitId::MainAction);
+        assert!(state.update_running_client(std::slice::from_ref(&live)));
+        assert!(state.pressed.is_none());
+        assert!(!state.update_running_client(std::slice::from_ref(&live)));
+        assert_eq!(state.selected_dir.as_ref(), Some(&live));
+        assert!(state.client_running);
+
+        assert!(state.update_running_client(&[old.clone(), live.clone()]));
+        assert!(state.ambiguous && state.selected_dir.is_none());
+        assert!(state.update_running_client(std::slice::from_ref(&live)));
+        state.update_running_client(&[]);
+        assert!(!state.client_running);
+        state.selected_dir = Some(old.clone());
+        state.manual_selection = true;
+        assert!(!state.update_running_client(&[live]));
+        assert_eq!(state.selected_dir.as_ref(), Some(&old));
+        assert!(!state.client_running);
+        assert!(!state.update_running_client(&[old]));
+        assert!(state.client_running);
     }
 }

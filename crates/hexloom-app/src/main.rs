@@ -54,11 +54,26 @@ fn main() {
 
     let cfg = ops::load_config();
     let cmd = args[0].as_str();
-    let target_dir = args
-        .get(1)
-        .filter(|a| !a.starts_with('-'))
-        .map(PathBuf::from)
-        .or_else(|| ops::locate_league_clients().into_iter().next().map(|c| c.path));
+    let target_dir = || {
+        if let Some(dir) = args.get(1).filter(|a| !a.starts_with('-')) {
+            let path = PathBuf::from(dir);
+            let Some(client) = ops::resolve_league_dir(&path) else {
+                eprintln!("No valid League client found at {}.", path.display());
+                std::process::exit(1);
+            };
+            return Some(client);
+        }
+        match ops::detect_league_client() {
+            ops::ClientSelection::Found(client) => Some(client.path),
+            ops::ClientSelection::Missing => None,
+            ops::ClientSelection::Ambiguous => {
+                eprintln!(
+                    "Multiple League clients found. Run hexloom status, then pass a directory to hexloom {cmd} <dir>."
+                );
+                std::process::exit(1);
+            }
+        }
+    };
 
     match cmd {
         "status" => {
@@ -133,7 +148,7 @@ fn main() {
             }
         }
         "install" => {
-            let Some(dir) = target_dir else {
+            let Some(dir) = target_dir() else {
                 eprintln!(
                     "Error: LeagueClient directory not found. Pass path: hexloom install <path>"
                 );
@@ -154,7 +169,7 @@ fn main() {
             }
         }
         "uninstall" => {
-            let Some(dir) = target_dir else {
+            let Some(dir) = target_dir() else {
                 eprintln!(
                     "Error: LeagueClient directory not found. Pass path: hexloom uninstall <path>"
                 );
@@ -193,7 +208,7 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        "restart-ux" => match ops::restart_ux(target_dir.as_deref(), Some(cfg.cdp_port), false) {
+        "restart-ux" => match ops::restart_ux(target_dir().as_deref(), Some(cfg.cdp_port), false) {
             Ok(msg) => println!("[OK] {msg}"),
             Err(e) => {
                 eprintln!("[ERR] {e}");

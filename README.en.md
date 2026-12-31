@@ -63,6 +63,8 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
    - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
    - *"Add a small corner badge showing my current lobby / champ-select phase."*
 
+HexLoom prefers the running lobby. When the client is closed, it favors installations with both the game and client present, then checks your saved choice, Tencent or Riot installation records, and common paths in that order. If several installations tie, select the game root, `Game`, or `LeagueClient` folder, or launch the lobby and switch back to HexLoom. A manual choice takes precedence for the current session.
+
 Use **Shortcuts** to copy the AI prompt, open the plugins folder, or restart the UX. Choose **Open data folder** on the right to find `skills/hexloom/`, `hexloom.conf`, and `hexloom.log`.
 
 ### Temporarily disable a plugin

@@ -62,6 +62,7 @@ jobs:
           cargo build --locked --release --target x86_64-pc-windows-msvc -p hexloom-app
           Copy-Item target/x86_64-pc-windows-msvc/release/hexloom.exe dist/hexloom.exe -Force
           cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
+          cargo test --locked -p hexloom-app --target x86_64-pc-windows-msvc
 
       - name: Smoke-test CLI status --json
         shell: pwsh

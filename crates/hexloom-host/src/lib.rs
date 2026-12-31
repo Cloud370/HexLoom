@@ -33,6 +33,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -580,57 +581,77 @@ pub fn is_valid_league_dir(dir: &Path) -> bool {
     dir.join("LeagueClientUx.exe").is_file() && dir.join("libcef.dll").is_file()
 }
 
-pub fn find_running_league_dir() -> Option<PathBuf> {
+/// Accept a client, its installation root, or the game's executable directory.
+pub fn resolve_league_dir(dir: &Path) -> Option<PathBuf> {
+    if is_valid_league_dir(dir) {
+        return Some(dir.to_path_buf());
+    }
+    let client = dir.join("LeagueClient");
+    if is_valid_league_dir(&client) {
+        return Some(client);
+    }
+    if !dir.file_name()?.eq_ignore_ascii_case("Game") {
+        return None;
+    }
+    let root = dir.parent()?;
+    let sibling = root.join("LeagueClient");
+    if is_valid_league_dir(&sibling) {
+        return Some(sibling);
+    }
+    is_valid_league_dir(root).then(|| root.to_path_buf())
+}
+
+/// Each live lobby counts once, even during a UX restart. A launcher alone
+/// is not a running lobby and must not override a complete installation.
+pub fn running_league_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE || snap.is_null() {
-            return None;
+            return dirs;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-
-        let mut result = None;
-        if Process32FirstW(snap, &mut entry) != 0 {
-            loop {
-                let name_len = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(entry.szExeFile.len());
-                let exe_name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
-
-                if exe_name.eq_ignore_ascii_case("LeagueClientUx.exe")
-                    || exe_name.eq_ignore_ascii_case("LeagueClient.exe")
-                {
-                    let hproc =
-                        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
-                    if !hproc.is_null() {
-                        let mut buf = [0u16; 1024];
-                        let mut len = buf.len() as u32;
-                        if QueryFullProcessImageNameW(hproc, 0, buf.as_mut_ptr(), &mut len) != 0
-                            && len > 0
+        let mut more = Process32FirstW(snap, &mut entry);
+        while more != 0 {
+            let name = entry
+                .szExeFile
+                .split(|&c| c == 0)
+                .next()
+                .unwrap_or_default();
+            if String::from_utf16_lossy(name).eq_ignore_ascii_case("LeagueClientUx.exe") {
+                let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
+                if !proc.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    let ok = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len);
+                    CloseHandle(proc);
+                    if ok != 0 {
+                        let mut dir = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                        if dir.pop()
+                            && !dirs
+                                .iter()
+                                .any(|d| d.as_os_str().eq_ignore_ascii_case(&dir))
+                            && is_valid_league_dir(&dir)
                         {
-                            let full =
-                                PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
-                            if let Some(parent) = full.parent() {
-                                if is_valid_league_dir(parent) {
-                                    result = Some(parent.to_path_buf());
-                                    CloseHandle(hproc);
-                                    break;
-                                }
-                            }
+                            dirs.push(dir);
                         }
-                        CloseHandle(hproc);
                     }
                 }
-
-                if Process32NextW(snap, &mut entry) == 0 {
-                    break;
-                }
             }
+            more = Process32NextW(snap, &mut entry);
         }
         CloseHandle(snap);
-        result
+    }
+    dirs
+}
+
+pub fn find_running_league_dir() -> Option<PathBuf> {
+    let mut dirs = running_league_dirs();
+    if dirs.len() == 1 {
+        dirs.pop()
+    } else {
+        None
     }
 }
 
@@ -642,49 +663,96 @@ pub struct DetectedClient {
     pub running: bool,
 }
 
-/// Auto-detect League Client installations across running processes, saved config,
-/// official Riot metadata, and local fixed drives (`DRIVE_FIXED` only).
-pub fn locate_league_clients() -> Vec<DetectedClient> {
-    let mut found: Vec<DetectedClient> = Vec::new();
+fn running_client(path: PathBuf) -> DetectedClient {
+    DetectedClient {
+        path,
+        source_en: "Running Process",
+        source_zh: "运行中进程",
+        running: true,
+    }
+}
 
-    let mut push_unique =
-        |p: PathBuf, source_en: &'static str, source_zh: &'static str, running: bool| {
-            if !is_valid_league_dir(&p) {
-                return;
-            }
-            if let Some(existing) = found
-                .iter_mut()
-                .find(|x| x.path.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy()))
-            {
-                if running {
-                    existing.running = true;
-                    existing.source_en = source_en;
-                    existing.source_zh = source_zh;
-                }
-                return;
-            }
-            found.push(DetectedClient {
-                path: p,
+fn tencent_install_path() -> Option<PathBuf> {
+    use windows_sys::core::w;
+    let mut buf = [0u16; 1024];
+    let mut bytes = std::mem::size_of_val(&buf) as u32;
+    let err = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Tencent\LOL"),
+            w!("InstallPath"),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if err != 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0)?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Origin {
+    Disk,
+    Registered,
+    Saved,
+}
+
+// A complete game beats a stale client folder, even one remembered in hexloom.conf.
+type Rank = (bool, Origin);
+
+fn rank(path: &Path, origin: Origin) -> Rank {
+    let game = r"Game\League of Legends.exe";
+    let complete = path.join("LeagueClient.exe").is_file()
+        && (path.join(game).is_file()
+            || (path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("LeagueClient"))
+                && path.parent().is_some_and(|root| root.join(game).is_file())));
+    (complete, origin)
+}
+
+fn offline_clients() -> Vec<(Rank, DetectedClient)> {
+    let mut found: Vec<(Rank, DetectedClient)> = Vec::new();
+    // Probe in descending source order so duplicate paths retain the best evidence.
+    let mut add = |path: PathBuf, origin, source_en, source_zh| {
+        if !is_valid_league_dir(&path)
+            || found
+                .iter()
+                .any(|(_, c)| c.path.as_os_str().eq_ignore_ascii_case(&path))
+        {
+            return;
+        }
+        found.push((
+            rank(&path, origin),
+            DetectedClient {
+                path,
                 source_en,
                 source_zh,
-                running,
-            });
-        };
+                running: false,
+            },
+        ));
+    };
 
-    if let Some(live) = find_running_league_dir() {
-        push_unique(live, "Running Process", "运行中进程", true);
-    }
-
-    // Tier 2: Remembered directory from hexloom.conf (only auto-probe if on local fixed disk)
-    let cfg = load_config();
-    if let Some(saved) = cfg.last_league_dir {
-        let p = PathBuf::from(saved);
-        if is_local_fixed_drive_path(&p) {
-            push_unique(p, "Saved Path", "上次记录", false);
+    if let Some(path) = load_config().last_league_dir.map(PathBuf::from) {
+        if path.is_absolute() && is_local_fixed_drive_path(&path) {
+            add(path, Origin::Saved, "Saved Path", "上次记录");
         }
     }
 
-    // Tier 3: Official Riot global metadata (O(1) local file read)
+    let mut registered = |root: PathBuf, en, zh| {
+        if root.is_absolute() && is_local_fixed_drive_path(&root) {
+            if let Some(path) = resolve_league_dir(&root) {
+                add(path, Origin::Registered, en, zh);
+            }
+        }
+    };
+    if let Some(root) = tencent_install_path() {
+        registered(root, "Tencent Registry", "腾讯安装记录");
+    }
     let meta = PathBuf::from(
         r"C:\ProgramData\Riot Games\Metadata\league_of_legends.live\league_of_legends.live.product_settings.yaml",
     );
@@ -692,15 +760,12 @@ pub fn locate_league_clients() -> Vec<DetectedClient> {
         for line in txt.lines() {
             if let Some(rest) = line.trim().strip_prefix("product_install_full_path:") {
                 let p = PathBuf::from(rest.trim().trim_matches('"').trim_matches('\''));
-                if is_local_fixed_drive_path(&p) {
-                    push_unique(p.clone(), "Riot Metadata", "官方安装记录", false);
-                    push_unique(p.join("LeagueClient"), "Riot Metadata", "官方安装记录", false);
-                }
+                registered(p, "Riot Metadata", "Riot 安装记录");
             }
         }
     }
 
-    // Tier 4: O(1) fixed-path probe strictly on local DRIVE_FIXED disks only.
+    // Probe only known paths on fixed disks.
     let subpaths = [
         r"WeGameApps\英雄联盟\LeagueClient",
         r"腾讯游戏\英雄联盟\LeagueClient",
@@ -720,16 +785,64 @@ pub fn locate_league_clients() -> Vec<DetectedClient> {
             continue;
         }
         for sub in subpaths {
-            push_unique(
+            add(
                 PathBuf::from(format!("{letter}:\\{sub}")),
+                Origin::Disk,
                 "Local Disk",
                 "本地磁盘",
-                false,
             );
         }
     }
 
     found
+}
+
+/// List all installations for diagnostics, including equally likely alternatives.
+pub fn locate_league_clients() -> Vec<DetectedClient> {
+    let live = running_league_dirs();
+    let mut offline = offline_clients();
+    offline.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    let mut clients: Vec<_> = offline.into_iter().map(|(_, c)| c).collect();
+    clients.retain(|c| {
+        !live
+            .iter()
+            .any(|p| p.as_os_str().eq_ignore_ascii_case(&c.path))
+    });
+    live.into_iter()
+        .map(running_client)
+        .chain(clients)
+        .collect()
+}
+
+pub enum ClientSelection {
+    Found(DetectedClient),
+    Ambiguous,
+    Missing,
+}
+
+fn select_client(
+    live: Vec<PathBuf>,
+    offline: impl FnOnce() -> Vec<(Rank, DetectedClient)>,
+) -> ClientSelection {
+    match live.as_slice() {
+        [] => {}
+        [path] => return ClientSelection::Found(running_client(path.clone())),
+        _ => return ClientSelection::Ambiguous,
+    }
+    let candidates = offline();
+    let Some(best) = candidates.iter().map(|(rank, _)| *rank).max() else {
+        return ClientSelection::Missing;
+    };
+    let mut matches = candidates.into_iter().filter(|(rank, _)| *rank == best);
+    match (matches.next(), matches.next()) {
+        (Some((_, client)), None) => ClientSelection::Found(client),
+        _ => ClientSelection::Ambiguous,
+    }
+}
+
+/// Skip all disk probes when a running client identifies the installation.
+pub fn detect_league_client() -> ClientSelection {
+    select_client(running_league_dirs(), offline_clients)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1455,14 +1568,19 @@ pub fn restart_ux(
     cdp_port: Option<u16>,
     zh: bool,
 ) -> Result<String, String> {
-    let running_dir = find_running_league_dir();
-    let allow_cdp = match (league_dir, running_dir.as_deref()) {
-        (Some(target), Some(running)) => {
-            target.to_string_lossy().eq_ignore_ascii_case(&running.to_string_lossy())
-        }
-        (Some(_), None) => false,
-        (None, _) => true,
-    };
+    let live = running_league_dirs();
+    if live.len() > 1 && league_dir.is_none() {
+        return Err(if zh {
+            "多个大厅正在运行，请先选择目录".into()
+        } else {
+            "Multiple lobbies are running. Choose a folder first.".into()
+        });
+    }
+    let target_running = live.iter().any(|dir| match league_dir {
+        Some(target) => dir.as_os_str().eq_ignore_ascii_case(target),
+        None => true,
+    });
+    let allow_cdp = live.len() <= 1 && (league_dir.is_none() || target_running);
 
     let port = cdp_port.unwrap_or_else(|| load_config().cdp_port);
     if allow_cdp && port > 0 && restart_ux_via_cdp(port).is_ok() {
@@ -1483,7 +1601,7 @@ pub fn restart_ux(
         }
     }
 
-    if running_dir.is_none() || (league_dir.is_some() && !allow_cdp) {
+    if !target_running {
         Err(if zh {
             "所选英雄联盟客户端未运行".into()
         } else {
@@ -1561,6 +1679,91 @@ mod tests {
             format_config_value("league_dir", r"C:\Games#2;LoL\LeagueClient"),
             r#""C:\Games#2;LoL\LeagueClient""#
         );
+    }
+
+    fn test_client(path: &Path, running: bool) -> DetectedClient {
+        DetectedClient {
+            path: path.to_path_buf(),
+            running,
+            source_en: "Test",
+            source_zh: "测试",
+        }
+    }
+
+    #[test]
+    fn live_client_skips_saved_and_disk_probes() {
+        let live = test_client(Path::new(r"E:\WeGameApps\英雄联盟\LeagueClient"), true);
+        let selected = select_client(vec![live.path.clone()], || {
+            panic!("unexpected offline scan")
+        });
+        assert!(matches!(selected, ClientSelection::Found(c) if c.path == live.path && c.running));
+    }
+
+    #[test]
+    fn multiple_live_lobbies_do_not_depend_on_process_order() {
+        let live = vec![
+            PathBuf::from(r"D:\LeagueClient"),
+            PathBuf::from(r"E:\LeagueClient"),
+        ];
+        assert!(matches!(
+            select_client(live, || panic!("unexpected offline scan")),
+            ClientSelection::Ambiguous
+        ));
+    }
+
+    #[test]
+    fn equally_likely_installs_require_a_choice() {
+        let d = test_client(Path::new(r"D:\旧目录"), false);
+        let e = test_client(Path::new(r"E:\新目录"), false);
+        let disk = (true, Origin::Disk);
+        assert!(matches!(
+            select_client(Vec::new(), Vec::new),
+            ClientSelection::Missing
+        ));
+        assert!(matches!(
+            select_client(Vec::new(), || vec![(disk, d.clone()), (disk, e.clone())]),
+            ClientSelection::Ambiguous
+        ));
+        assert!(matches!(
+            select_client(Vec::new(), || vec![(disk, d), ((true, Origin::Registered), e.clone())]),
+            ClientSelection::Found(c) if c.path == e.path
+        ));
+    }
+
+    #[test]
+    fn complete_game_beats_saved_remnants_and_accepts_game_folder() {
+        let tmp = std::env::temp_dir().join(format!("hexloom-detect-{}", unique_stamp()));
+        let root = tmp.join("英雄联盟");
+        let client = root.join("LeagueClient");
+        let old = tmp.join("old").join("LeagueClient");
+        for dir in [&client, &old] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("LeagueClientUx.exe"), []).unwrap();
+            assert!(resolve_league_dir(dir).is_none());
+            fs::write(dir.join("libcef.dll"), []).unwrap();
+            fs::write(dir.join("LeagueClient.exe"), []).unwrap();
+        }
+        fs::create_dir(root.join("Game")).unwrap();
+        fs::write(root.join(r"Game\League of Legends.exe"), []).unwrap();
+        for dir in [&root, &client, &root.join("Game")] {
+            assert_eq!(resolve_league_dir(dir).as_ref(), Some(&client));
+        }
+        let selected = select_client(Vec::new(), || {
+            vec![
+                (rank(&old, Origin::Saved), test_client(&old, false)),
+                (rank(&client, Origin::Disk), test_client(&client, false)),
+            ]
+        });
+        assert!(matches!(selected, ClientSelection::Found(c) if c.path == client));
+
+        // Global Riot layout has Game below the client instead of alongside it.
+        fs::rename(root.join("Game"), client.join("Game")).unwrap();
+        assert_eq!(
+            resolve_league_dir(&client.join("Game")).as_ref(),
+            Some(&client)
+        );
+        assert!(rank(&client, Origin::Saved) > (true, Origin::Registered));
+        fs::remove_dir_all(tmp).unwrap();
     }
 
     #[test]
