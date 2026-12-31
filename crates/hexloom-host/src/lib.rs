@@ -162,7 +162,6 @@ pub struct UserConfig {
     pub auto_devtools: bool,
     pub optimized_client: bool,
     pub super_potato: bool,
-    pub silent_mode: bool,
     pub backdrop: String,
     pub plugins_dir: Option<String>,
     pub last_league_dir: Option<String>,
@@ -181,7 +180,6 @@ impl Default for UserConfig {
             auto_devtools: false,
             optimized_client: true,
             super_potato: false,
-            silent_mode: false,
             backdrop: "none".into(),
             plugins_dir: None,
             last_league_dir: None,
@@ -263,7 +261,6 @@ pub fn load_config() -> UserConfig {
                             cfg.optimized_client = parse_bool(val, cfg.optimized_client)
                         }
                         "super_potato" => cfg.super_potato = parse_bool(val, cfg.super_potato),
-                        "silent_mode" => cfg.silent_mode = parse_bool(val, cfg.silent_mode),
                         "backdrop" if !val.is_empty() => cfg.backdrop = val.to_ascii_lowercase(),
                         "plugins_dir" if !val.is_empty() => cfg.plugins_dir = Some(val.into()),
                         "league_dir" if !val.is_empty() => cfg.last_league_dir = Some(val.into()),
@@ -400,7 +397,6 @@ pub fn save_all_config(cfg: &UserConfig) -> Result<(), String> {
         ("auto_devtools", cfg.auto_devtools.to_string()),
         ("optimized_client", cfg.optimized_client.to_string()),
         ("super_potato", cfg.super_potato.to_string()),
-        ("silent_mode", cfg.silent_mode.to_string()),
         ("backdrop", cfg.backdrop.clone()),
         ("ui_lang", if cfg.lang_zh { "zh" } else { "en" }.into()),
     ];

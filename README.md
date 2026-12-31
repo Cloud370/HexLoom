@@ -111,7 +111,6 @@ hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
 auto_devtools = false    # 启动客户端时自动打开 F12
 optimized_client = true  # 减少后台降频，化简 CEF 本地缓存绝对路径中的 ..，避免存储初始化重试
 super_potato = false     # 关闭界面动画
-silent_mode = false      # 禁止客户端在后台强行置顶
 backdrop = none          # Windows 11 窗口材质：none / mica / acrylic / tabbed
 # plugins_dir = C:\path\to\plugins
 ```

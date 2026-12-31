@@ -45,7 +45,11 @@ const GITHUB_ICON_32_ALPHA: &[u8] = include_bytes!("../../../assets/github-32.al
 const APP_ICON_RES_ID: *const u16 = 1 as *const u16;
 
 const LOGICAL_W: i32 = 440;
-const LOGICAL_H: i32 = 656;
+const OPTIONS_Y: i32 = 396;
+const OPTION_H: i32 = 44;
+const OPTION_COUNT: usize = 4;
+const OPTIONS_H: i32 = OPTION_H * OPTION_COUNT as i32;
+const LOGICAL_H: i32 = OPTIONS_Y + OPTIONS_H + 40;
 const DWMWCP_ROUND: u32 = 2;
 
 const WM_SCAN_DONE: u32 = WM_APP + 1;
@@ -131,7 +135,6 @@ enum HitId {
     OptAutoDevTools,
     OptSmooth,
     OptNoAnim,
-    OptNoFront,
 }
 
 #[derive(Clone, Copy)]
@@ -397,6 +400,31 @@ impl AppState {
         }
     }
 
+    fn options(&self) -> [(HitId, &'static str, bool); OPTION_COUNT] {
+        [
+            (
+                HitId::OptAiConnect,
+                self.tr("允许 AI 连接客户端", "Allow AI to connect to the client"),
+                self.cfg.cdp_port > 0,
+            ),
+            (
+                HitId::OptAutoDevTools,
+                self.tr("启动时自动打开 F12", "Open DevTools on launch"),
+                self.cfg.auto_devtools,
+            ),
+            (
+                HitId::OptSmooth,
+                self.tr("优化客户端流畅度", "Make the client run smoother"),
+                self.cfg.optimized_client,
+            ),
+            (
+                HitId::OptNoAnim,
+                self.tr("关闭界面动画", "Turn off interface animations"),
+                self.cfg.super_potato,
+            ),
+        ]
+    }
+
     fn rebuild_zones(&mut self) {
         let s = self.scale();
         let mut zones = Vec::with_capacity(16);
@@ -476,24 +504,15 @@ impl AppState {
             radius: 6.0 * s,
         });
 
-        // Card 3: Options (5 full-width rows, each 408×44 starting at y = 396)
-        for (i, id) in [
-            HitId::OptAiConnect,
-            HitId::OptAutoDevTools,
-            HitId::OptSmooth,
-            HitId::OptNoAnim,
-            HitId::OptNoFront,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        // Use the same order for painting, hit testing and keyboard navigation.
+        for (i, (id, _, _)) in self.options().into_iter().enumerate() {
             zones.push(HitZone {
                 id,
                 rect: RectF {
                     x: 16.0 * s,
-                    y: (396.0 + i as f32 * 44.0) * s,
+                    y: (OPTIONS_Y + i as i32 * OPTION_H) as f32 * s,
                     w: 408.0 * s,
-                    h: 44.0 * s,
+                    h: OPTION_H as f32 * s,
                 },
                 radius: 10.0 * s,
             });
@@ -1252,7 +1271,7 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             }
         }
 
-        // ─── 5. Section label: Options (y = 376) & Card 3 (y 396..616, h 220) ───
+        // ─── 5. Options ───
         draw_text(
             mem_dc,
             state.tr("选项", "Options"),
@@ -1261,37 +1280,11 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             f_sec,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        draw_card(&c, 16.0 * s, 396.0 * s, 408.0 * s, 220.0 * s, 10.0 * s, pal);
+        let options_y = OPTIONS_Y as f32 * s;
+        let options_h = OPTIONS_H as f32 * s;
+        draw_card(&c, 16.0 * s, options_y, 408.0 * s, options_h, 10.0 * s, pal);
 
-        let options = [
-            (
-                HitId::OptAiConnect,
-                state.tr("允许 AI 连接客户端", "Allow AI to connect to the client"),
-                state.cfg.cdp_port > 0,
-            ),
-            (
-                HitId::OptAutoDevTools,
-                state.tr("启动时自动打开 F12", "Open DevTools on launch"),
-                state.cfg.auto_devtools,
-            ),
-            (
-                HitId::OptSmooth,
-                state.tr("优化客户端流畅度", "Make the client run smoother"),
-                state.cfg.optimized_client,
-            ),
-            (
-                HitId::OptNoAnim,
-                state.tr("关闭界面动画", "Turn off interface animations"),
-                state.cfg.super_potato,
-            ),
-            (
-                HitId::OptNoFront,
-                state.tr("后台不自动置顶", "Don't pop up over other apps"),
-                state.cfg.silent_mode,
-            ),
-        ];
-
-        for (i, (id, label, on)) in options.into_iter().enumerate() {
+        for (i, (id, label, on)) in state.options().into_iter().enumerate() {
             if let Some(z) = state.zone(id) {
                 let r = z.rect;
                 let hov = state.hover == Some(id);
@@ -1302,9 +1295,9 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
                     // Clip row hover inside card interior so top/bottom corners stay crisp
                     c.clip_round_rect(
                         17.0 * s,
-                        397.0 * s,
+                        options_y + s,
                         406.0 * s,
-                        218.0 * s,
+                        options_h - 2.0 * s,
                         9.0 * s,
                     );
                     c.fill_rect_argb(r.x + 1.0, r.y, r.w - 2.0, r.h, row_fill);
@@ -1344,8 +1337,7 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
                     HitId::OptAiConnect
                     | HitId::OptAutoDevTools
                     | HitId::OptSmooth
-                    | HitId::OptNoAnim
-                    | HitId::OptNoFront => {
+                    | HitId::OptNoAnim => {
                         let sw_rect = RectF {
                             x: 372.0 * s,
                             y: z.rect.y + (z.rect.h - 20.0 * s) * 0.5,
@@ -1361,12 +1353,12 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
             }
         }
 
-        // ─── 6. Transient Footer Feedback (y 628..644) ───
+        // ─── 6. Transient Footer Feedback ───
         if let Some((ref note, is_err)) = state.footer_note {
             draw_text(
                 mem_dc,
                 note,
-                RectF { x: 20.0 * s, y: 628.0 * s, w: 400.0 * s, h: 16.0 * s },
+                RectF { x: 20.0 * s, y: options_y + options_h + 12.0 * s, w: 400.0 * s, h: 16.0 * s },
                 if is_err { pal.danger } else { pal.text2 },
                 f_small,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -1511,8 +1503,7 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
         HitId::OptAiConnect
         | HitId::OptAutoDevTools
         | HitId::OptSmooth
-        | HitId::OptNoAnim
-        | HitId::OptNoFront => {
+        | HitId::OptNoAnim => {
             let prev = state.cfg.clone();
             let (key, val) = match id {
                 HitId::OptAiConnect => {
@@ -1535,10 +1526,6 @@ fn handle_click_state(hwnd: HWND, state: &mut AppState, id: HitId) -> DeferredAc
                 HitId::OptNoAnim => {
                     state.cfg.super_potato = !state.cfg.super_potato;
                     ("super_potato", state.cfg.super_potato.to_string())
-                }
-                HitId::OptNoFront => {
-                    state.cfg.silent_mode = !state.cfg.silent_mode;
-                    ("silent_mode", state.cfg.silent_mode.to_string())
                 }
                 _ => return DeferredAction::None,
             };

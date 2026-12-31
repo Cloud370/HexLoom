@@ -15,7 +15,6 @@ pub struct Config {
     pub auto_devtools: bool,
     pub optimized_client: bool,
     pub super_potato: bool,
-    pub silent_mode: bool,
     pub backdrop: String,
 }
 
@@ -51,9 +50,6 @@ optimized_client = true
 
 # Disable smooth scrolling and UI animations for ultra-low resource usage.
 super_potato = false
-
-# Prevent LCU from forcing itself to topmost / stealing focus aggressively.
-silent_mode = false
 
 # Windows backdrop material: none | mica | acrylic | tabbed (Windows 11 22H2+ for mica/tabbed).
 backdrop = none
@@ -100,7 +96,6 @@ impl Config {
             let mut auto_devtools = false;
             let mut optimized_client = true;
             let mut super_potato = false;
-            let mut silent_mode = false;
             let mut backdrop = String::from("none");
             let mut file_dirs = HashMap::new();
             let mut plugins_dir = data_dir.join("plugins");
@@ -126,7 +121,6 @@ impl Config {
                                 optimized_client = parse_bool(val, optimized_client)
                             }
                             "super_potato" => super_potato = parse_bool(val, super_potato),
-                            "silent_mode" => silent_mode = parse_bool(val, silent_mode),
                             "backdrop" if !val.is_empty() => {
                                 backdrop = val.to_ascii_lowercase();
                             }
@@ -156,7 +150,6 @@ impl Config {
                 auto_devtools,
                 optimized_client,
                 super_potato,
-                silent_mode,
                 backdrop,
             }
         })
