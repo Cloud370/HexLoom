@@ -1,19 +1,40 @@
-<div align="center">
-  <img src="assets/hexloom-icon.svg" width="76" height="76" alt="HexLoom" />
-  <h1>HexLoom</h1>
-  <p>Free, open-source, < 1 MB plugin tool for the League of Legends client</p>
-  <p>
-    <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE">GPL-3.0</a>
-  </p>
-</div>
-
----
-
-**HexLoom** is a lightweight Rust tool for customizing the Windows League of Legends client—themes, live wallpapers, and JavaScript plugins—with first-class support for AI coding assistants.
+<h1 align="center"><img src="assets/hexloom-icon.svg" width="34" alt="" /> HexLoom</h1>
 
 <p align="center">
-  <img src="assets/screenshot.png" width="380" alt="HexLoom GUI" />
+  An open-source League of Legends client tool for live wallpapers, CSS themes and JavaScript plugins.<br>
+  <a href="https://github.com/Cloud370/HexLoom/releases/latest"><strong>Download for Windows</strong></a> · <a href="#quick-start">Quick start</a> · <a href="#starter-recipes">Examples</a> · <a href="README.md">简体中文</a>
 </p>
+
+<img src="assets/hero.png" width="100%" alt="HexLoom launcher over a League of Legends lobby with a live wallpaper" />
+
+<details>
+<summary><strong>View screenshots</strong> · Appearance, Auto accept and the launcher</summary>
+
+#### [Appearance](recipes/wallpaper/README.md)
+
+Choose a local wallpaper folder and show or hide lobby decorations, chat and invites.
+
+<p align="center">
+  <img src="assets/appearance.png" alt="Appearance settings with the lobby banner tooltip" />
+</p>
+
+#### [Auto accept](recipes/auto-accept/README.md)
+
+The checkbox above **Find Match** remembers your choice. You have four seconds to decline or skip automatic acceptance for one match.
+
+<p align="center">
+  <img src="assets/auto-accept.png" alt="Auto accept checkbox and tooltip above Find Match" />
+</p>
+
+#### HexLoom launcher
+
+Copy the AI prompt, open the plugins folder or restart the UX from one row of shortcuts.
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="HexLoom launcher with three shortcuts and four options" />
+</p>
+
+</details>
 
 ## Why HexLoom
 

@@ -1,19 +1,40 @@
-<div align="center">
-  <img src="assets/hexloom-icon.svg" width="76" height="76" alt="HexLoom" />
-  <h1>HexLoom</h1>
-  <p>免费开源、不到 1 MB 的英雄联盟客户端插件工具</p>
-  <p>
-    <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="LICENSE">GPL-3.0</a>
-  </p>
-</div>
-
----
-
-**HexLoom** 是一个用 **Rust** 编写的轻量级英雄联盟客户端定制工具——支持主题美化、本地动态壁纸和 JS 插件，并专门为 AI 编程助手打通了开箱即用的协作体验。
+<h1 align="center"><img src="assets/hexloom-icon.svg" width="34" alt="" /> HexLoom</h1>
 
 <p align="center">
-  <img src="assets/screenshot.png" width="380" alt="HexLoom 界面预览" />
+  免费开源的英雄联盟客户端定制工具，支持动态壁纸、CSS 主题和 JavaScript 插件。<br>
+  <a href="https://github.com/Cloud370/HexLoom/releases/latest"><strong>下载 Windows 版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#示例插件recipes">示例插件</a> · <a href="README.en.md">English</a>
 </p>
+
+<img src="assets/hero.png" width="100%" alt="HexLoom 启动器与使用动态壁纸的英雄联盟大厅" />
+
+<details>
+<summary><strong>查看界面细节</strong> · 外观菜单、自动接受和启动器</summary>
+
+#### [外观菜单](recipes/wallpaper/README.md)
+
+从好友栏底部打开「外观」，选择本地壁纸文件夹，按需显示头像框、旗帜、聊天和邀请面板。
+
+<p align="center">
+  <img src="assets/appearance.png" alt="外观菜单中的壁纸选择、房间开关和旗帜说明" />
+</p>
+
+#### [自动接受](recipes/auto-accept/README.md)
+
+「寻找对局」上方的开关会记住上次选择。找到对局后有 4 秒可以手动拒绝，或点「本次手动」跳过一次。
+
+<p align="center">
+  <img src="assets/auto-accept.png" alt="寻找对局上方的自动接受开关和悬停说明" />
+</p>
+
+#### HexLoom 启动器
+
+复制 AI 提示词、打开插件目录、重启 UX，三个常用操作都在同一排。
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="HexLoom 启动器的三个常用操作和四个选项" />
+</p>
+
+</details>
 
 ## 为什么用 HexLoom
 
