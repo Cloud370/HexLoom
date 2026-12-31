@@ -8,7 +8,15 @@
 <img src="assets/hero.png" width="100%" alt="HexLoom launcher over a League of Legends lobby with a live wallpaper" />
 
 <details>
-<summary><strong>View screenshots</strong> · Appearance, Auto accept and the launcher</summary>
+<summary><strong>View screenshots</strong> · Quick panel, Appearance, Auto accept and the launcher</summary>
+
+#### In-client quick panel
+
+Click the HexLoom icon below the friends list to open the plugins folder or restart UX. The example plugins add the Auto accept switch and the Appearance entry below the shortcuts.
+
+<p align="center">
+  <img src="assets/quick-panel.png" alt="Quick panel with shortcuts, the Auto accept switch and the Appearance entry" />
+</p>
 
 #### [Appearance](recipes/wallpaper/README.md)
 
@@ -38,7 +46,7 @@ Copy the AI prompt, open the plugins folder or restart the UX from one row of sh
 
 ## Why HexLoom
 
-- **Single `< 1 MB` executable**: No Node.js, Electron, or WebView2 required. Zero registry changes, never touches in-game binaries, and uninstalls cleanly in one click.
+- **Single executable**: No Node.js, Electron, or WebView2 required. Zero registry changes, never touches in-game binaries, and uninstalls cleanly in one click.
 - **Customize with AI in one click**: Copy the prompt into Codex, DSH, OpenCode, or any coding agent—it can inspect your live lobby and build themes, wallpapers, or tweaks for you directly.
 - **Plain web standards**: Drop in ordinary CSS (live hot-reload) or ES Module JS files. Includes a shared LCU event bus and local video wallpapers that automatically pause in-game.
 - **Works on Riot Client & CN WeGame**: Auto-detects both clients, includes F12 DevTools, Safe Mode (`Shift`), and one-click UX restart without losing your login.
@@ -58,14 +66,30 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
 
 1. Download **`hexloom.exe`** from [Releases](https://github.com/Cloud370/HexLoom/releases) and open it.
 2. Click **Install to Client**, then launch (or restart) League of Legends.
-3. Want AI to customize your client? Make sure **Allow AI to connect to the client** is on, click **Copy AI Prompt**, paste it into your AI tool, and describe what you want:
+3. Click **Copy AI Prompt**, paste it into your AI tool and append your request. The prompt lists the HexLoom root once and keeps the full path for an external plugins folder. Enable **Allow AI to connect to the client** for live debugging.
    - *"Give the lobby a clean dark minimal theme and hide promotional banners."*
    - *"Set `D:\wallpapers\bg.mp4` as my lobby wallpaper and pause it while in-game."*
    - *"Add a small corner badge showing my current lobby / champ-select phase."*
 
+After the first successful load, HexLoom shows a welcome card once in the idle client or lobby. It waits during matchmaking, champion select and gameplay. The record is shared across accounts on this installation and survives reloads, restarts and upgrades. Safe Mode skips the card.
+
 HexLoom prefers the running lobby. When the client is closed, it favors installations with both the game and client present, then checks your saved choice, Tencent or Riot installation records, and common paths in that order. If several installations tie, select the game root, `Game`, or `LeagueClient` folder, or launch the lobby and switch back to HexLoom. A manual choice takes precedence for the current session.
 
 Use **Shortcuts** to copy the AI prompt, open the plugins folder, or restart the UX. Choose **Open data folder** on the right to find `skills/hexloom/`, `hexloom.conf`, and `hexloom.log`.
+
+Click the HexLoom icon by the version below the friends list. **Plugins** and **Restart UX** are the first row, followed by **Data folder** and **Copy AI prompt**. Restart briefly closes the window and is available while idle or in a lobby. Plugin actions, toggles and panels appear below. Only the plugin list scrolls. Uncheck **Show icon** to hide the icon. Press `Alt + H` or right-click the version to reopen the panel. Right-click also works with `hotkeys` off.
+
+### Import and manage plugins
+
+A standalone `plugins/hello.js` loads on the next page reload (`Ctrl + Shift + R`). No project folder, header or manifest is required. Dropping a single JS file also preserves its single-file layout.
+
+Drop JS, MJS, CSS, project folders or ZIP archives onto the **HexLoom launcher**. Review the detected plugins and confirm. Imports start disabled. Conflicts are shown and skipped. Enable only plugins you trust.
+
+Open **HexLoom → Manage plugins** in the client. Select the plugins to load and click **Done** to return. This includes plugins without shortcuts. The regular Auto accept switch controls the feature, while Manage plugins controls the whole plugin. CSS updates automatically. After changing several JS plugins, click **Reload client** once.
+
+Each drop accepts up to 2,048 entries, 128 MiB uncompressed and 24 levels. ZIP entries must be stored or Deflate-compressed. Encrypted entries, links and unsafe paths are rejected. Use an external folder for large videos.
+
+For one project, zip its folder or put its entry files at the archive root to use the archive name as its ID. For a bundle, use one folder per project, optionally alongside standalone scripts and styles. [Optional header comments](skills/hexloom/SKILL.md#plugin-management) supply the display name, version and description.
 
 ### Temporarily disable a plugin
 
@@ -78,7 +102,7 @@ Add a leading dot to the plugin name directly under `plugins/`. Rename `quick-st
 
 Put a project in `plugins/your-plugin/`. No manifest or priority settings are required. CSS loads early. Optional `preload.js` can register RCP hooks before the DOM exists. The project's `index.js` waits for both DOM readiness and its own preload to succeed. Projects start independently. Failed or timed-out preloads skip only their own next entry. Single-file plugins at the root still work.
 
-Both default exports receive the same `{ id, lcu, hook, files }`. Scope DOM markers and Shadow CSS with the directory name `id`. Prefer `lcu.rcp` and event subscriptions. For method interception use `hook(target, method, handler)`. Handlers run in plugin ID order and can be removed independently. Call `next(...args)` to continue the chain. Omitting it short-circuits the call. See the [plugin guide](skills/hexloom/SKILL.md).
+Both default exports receive the same `{ id, lcu, hook, files, storage, menu }`. Scope DOM markers and Shadow CSS with the directory name `id`. Prefer `lcu.rcp` and event subscriptions. For method interception use `hook(target, method, handler)`. Handlers run in plugin ID order and can be removed independently. Call `next(...args)` to continue the chain. Omitting it short-circuits the call. See the [plugin guide](skills/hexloom/SKILL.md).
 
 Plugins share a page and permissions. Global writes, broad CSS rules and competing changes to the same UI can still conflict. Early loading is best effort relative to first paint and client modules. Safe Mode skips all user plugins.
 
@@ -87,19 +111,39 @@ Plugins share a page and permissions. Global writes, broad CSS rules and competi
 | Capability | Usage |
 |---|---|
 | Styles and assets | Use `theme.css`, `style.css` or `index.css` and resolve bundled resources with `new URL('./bg.jpg', import.meta.url).href`. |
+| URL modules | Use native `import` for HTTPS dependencies or [load a hosted plugin](#load-a-hosted-plugin) with a one-line local entry. |
 | Native UI | Create the client's own custom elements. See the [component examples](recipes/wallpaper/README.md#原生组件用法) for dropdowns, buttons, checkboxes and tooltips. |
 | Lifecycle and events | Use `lcu.rcp` for module initialization. `lcu.onGameflowPhase` and `lcu.onEvent` return unsubscribe functions. |
 | Shadow styles and wallpaper | Use `lcu.shadowCss.set/remove` for component styles and `lcu.wallpaper.set/clear` for the shared background. |
+| Quick panel | Each project can register one entry using `menu.action`, `menu.toggle` or `menu.panel`. See [menu examples](skills/hexloom/SKILL.md#optional-menu-entry). |
+| Plugin settings | Read with `await storage.get('enabled', false)` and save with `await storage.set('enabled', true)`. Settings are scoped by plugin ID and shared across accounts on this installation. They survive UX restarts. |
 | User files | `await files.list()` returns a sorted array of `{ name, url }`. Call `await files.choose()` from a button click for a new list or `null` on cancellation. |
+
+Both entry points share one settings object, loaded on first use. Use nonempty string keys and small JSON values. Only missing keys return the fallback. Failed operations reject the promise. Renaming a plugin changes its ID. Migrate legacy keys explicitly as in [Auto accept](recipes/auto-accept/index.js). Keep secrets out of storage.
 
 Directory plugins can read regular files directly inside `plugins/<id>/files/` on demand. Subdirectories, file symlinks, names starting with a dot or underscore, and writes are excluded. Use `fetch(url)` for data or a media element for streaming with Range requests. Plugins filter extensions. Keep current content if reading fails.
 
 Picking a folder on a local fixed drive saves `files_dir.<id>` in `%LOCALAPPDATA%\HexLoom\hexloom.conf`. Remove that line and restart UX to reset. Plugins share the client environment, so choose a dedicated directory without private files.
 
+### Load a hosted plugin
+
+Put this line in `plugins/demo/index.js`, replace the placeholder URL with a trusted, versioned module and press `Ctrl + Shift + R`.
+
+```js
+export { default } from 'https://cdn.example.org/demo/v1/index.js';
+```
+
+The hosted default function receives the local project's context. Settings and files belong to `demo`. Relative imports resolve against the importing module's URL. Keep automatically loaded stylesheets in the local project directory.
+
+For a dependency, use `import { format } from 'https://cdn.example.org/demo/v1/format.js'` or load it on demand with `await import(url)`. Every module must be browser-ready ESM served with a JavaScript MIME type and appropriate CORS headers. Remote code runs with local plugin permissions. Pin trusted versions and bundle startup dependencies locally to avoid network delays.
+
 ## Starter Recipes
+
+To use Auto accept and Appearance in the quick panel, install a build with `storage` and `menu` support and restart UX.
 
 Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\plugins\`, keep its name and press `Ctrl + Shift + R` to load it.
 
+- [Reload CSS](recipes/reload-css.js) is a single file that adds a shortcut with `menu.action`. Drop it directly into the plugins folder.
 - [Quick start (experimental)](recipes/quick-start/README.md) uses `preload.js` to prepare the mode picker or restore your lobby. Promotions load when you open Home.
 - [Auto accept](recipes/auto-accept/README.md) uses `index.js` to add a native lobby checkbox. It starts unchecked and remembers your last choice locally. Once enabled, you have four seconds to decline before it accepts a match.
 - [Transparent wallpaper](recipes/wallpaper/README.md) shows a local video or image during loading and keeps the navigation and friends list translucent. Drop a file into `files/` and reload.
@@ -108,6 +152,7 @@ Each example works independently. Copy the folder into `%LOCALAPPDATA%\HexLoom\p
 
 | Shortcut | Action |
 |---|---|
+| `Alt + H` | Toggle the HexLoom panel |
 | `F12` / `Ctrl + Shift + I` | Open standalone DevTools window |
 | `Ctrl + Shift + R` | Reload lobby UI |
 | Hold `Shift` on launch | **Safe Mode** (skip all plugins) |
@@ -132,7 +177,7 @@ hexloom.exe licenses         # Print third-party license notices
 
 ```ini
 cdp_port = 9222          # Local DevTools port (0 to disable)
-hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
+hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R / Alt+H
 auto_devtools = false    # Open F12 automatically on launch
 optimized_client = true  # Reduce throttling and resolve .. in absolute local CEF cache paths to avoid storage retries
 super_potato = false     # Turn off UI animations

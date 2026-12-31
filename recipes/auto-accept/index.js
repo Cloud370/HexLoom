@@ -1,3 +1,5 @@
+// @name 自动接受
+// @description 在房间里设置找到对局后的自动接受。
 // CN 16.24. No queue, lobby or champion-select actions.
 const readyCheck = '/lol-matchmaking/v1/ready-check';
 const delay = 4;
@@ -37,29 +39,43 @@ function mountSwitch(root, id, checked, onChange) {
     }
   });
   observer.observe(root, { childList: true, subtree: true });
-  return () => { observer.disconnect(); box.remove(); };
+  return {
+    set(value) { input.checked = value; },
+    remove() { observer.disconnect(); box.remove(); },
+  };
 }
 
-export default function ({ id, lcu }) {
+export default async function ({ id, lcu, storage, menu }) {
   if (!lcu?.rcp) return;
-  const key = 'hexloom.' + id + '.enabled';
-  let enabled = false, visible = false, phase, current, screen, unmount;
-  try { enabled = localStorage.getItem(key) === 'true'; } catch {}
+  if (!storage) throw Error('请更新 HexLoom 并重启 UX 以使用 storage');
+  let enabled = false, visible = false, phase, current, screen, control;
   function setEnabled(value) {
     enabled = value;
-    try { localStorage.setItem(key, String(value)); }
-    catch { console.warn('[HexLoom] 自动接受设置仅在当前页面生效'); }
+    control?.set(value);
+    storage.set('enabled', value).catch(() => console.warn('[HexLoom] 自动接受设置仅在当前页面生效'));
   }
+  try {
+    const saved = await storage.get('enabled');
+    if (saved === undefined) {
+      const old = localStorage.getItem('hexloom.' + id + '.enabled');
+      if (old !== null) setEnabled(old === 'true');
+    } else enabled = saved === true;
+  } catch (error) {
+    console.warn('[HexLoom] 无法读取自动接受设置，已默认关闭', error);
+  }
+
+  menu?.toggle?.('自动接受', () => enabled, setEnabled);
+
   function hide() {
-    unmount?.();
-    unmount = null;
+    control?.remove();
+    control = null;
   }
   function onShow() { visible = true; showLobby(); }
   function onHide() { visible = false; hide(); }
   function showLobby() {
-    if (!visible || phase !== 'Lobby' || unmount) return;
+    if (!visible || phase !== 'Lobby' || control) return;
     const root = screen?.getElement?.();
-    if (root) unmount = mountSwitch(root, id, enabled, setEnabled);
+    if (root) control = mountSwitch(root, id, enabled, setEnabled);
   }
   lcu.rcp.postInit('rcp-fe-lol-parties', party => {
     screen = party?._screenRoot;

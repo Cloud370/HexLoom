@@ -39,7 +39,7 @@ const DEFAULT_CONF_TEMPLATE: &str = "\
 # Chrome DevTools Protocol port (127.0.0.1 only). Set to 0 to disable.
 cdp_port = 9222
 
-# Enable F12 / Ctrl+Shift+I (DevTools) and Ctrl+Shift+R (Reload).
+# Enable F12 / Ctrl+Shift+I (DevTools), Ctrl+Shift+R (Reload) and Alt+H (HexLoom panel).
 hotkeys = true
 
 # Automatically open DevTools window on client startup to capture early requests/logs.

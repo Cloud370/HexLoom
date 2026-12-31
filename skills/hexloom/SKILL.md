@@ -69,6 +69,79 @@ import { rcp, onEvent, onGameflowPhase, shadowCss, wallpaper } from 'https://plu
 - `shadowCss.set(id, cssText)` / `shadowCss.remove(id)`: Inject Constructable Stylesheets into existing and future Shadow Roots (navigation bar, scrollbars, video widgets).
 - `wallpaper.set({ url, opacity, blur, dimInChampSelect, pauseInGame })` / `wallpaper.clear()`: Mount a persistent bottom-layer image/video wallpaper that automatically pauses during `InProgress` for zero in-game FPS impact.
 
+### HTTPS modules
+
+Use native browser ESM. Keep a local entry in `plugins/` for discovery. A one-line `plugins/example/index.js` can forward the default export of a hosted plugin:
+
+```js
+export { default } from 'https://cdn.example.org/demo/v1/index.js';
+```
+
+Replace the example URL with a trusted, versioned module. Its default function receives the local project's context and ID. Relative imports inside that module resolve against its own URL. Only JavaScript modules are imported. Keep auto-loaded CSS in the local plugin folder.
+
+For a dependency, use `import { format } from 'https://cdn.example.org/demo/v1/format.js'` or `await import(url)` on demand. Use browser-ready ESM with a JavaScript MIME type and CORS permission for the client origin throughout the import graph. Bare package names require bundling or an ESM CDN. Remote code runs with the same access as local plugins. Bundle critical dependencies locally and avoid network waits before early RCP hooks.
+
+### Plugin management
+
+The launcher accepts dropped JS, MJS, CSS, project folders and ZIP bundles. Preview and confirm before importing. New plugins are disabled until enabled in the client under **Manage plugins**. Management uses the existing filename prefix, works even without a menu registration, and requires one page reload after JS changes. A feature toggle registered with `menu.toggle` is independent of this switch.
+
+A bare `plugins/hello.js` is a complete plugin. Its top-level code runs once as an ES module on reload, even without exports. Export a default initializer only if you need the context. Importing this file stages `.hello.js`, which becomes `hello.js` when enabled.
+
+Use optional leading comments in the entry file. Omit any field. The ID always comes from the filename or directory. Use one `/* @name ... */` comment per field in CSS.
+
+```js
+// @name Quick start
+// @description Open the mode picker when idle.
+// @version 1.0.0
+```
+
+### Optional menu entry
+
+For scrolling lists, use the Settings component `lol-uikit-scrollable` with `overflow-masks="enabled"`, auto height and a maximum height. Call `updateScrollableAttributes?.()` after replacing rows to refresh the native edge fades.
+
+The panel keeps the plugins folder and Restart UX in the first row. Only the plugin list scrolls. Register one entry per project from either entry point. For example, this complete `index.js` adds a button to refresh CSS immediately.
+
+```js
+export default function ({ menu }) {
+  menu.action('Reload CSS', () => window.HexLoom.reloadCss());
+}
+```
+
+Each registration returns an unregister function. A later registration for the same project replaces the previous one. Calling an old unregister function leaves the new entry intact.
+
+For a switch or a custom panel, choose one of these alternatives inside your initializer.
+
+```js
+// An independent switch. Return the save promise so a rejection restores the switch.
+const enabled = await storage.get('enabled', false);
+menu.toggle('Enabled', enabled, value => storage.set('enabled', value));
+
+// Open another panel. Return a close function to dismiss it when HexLoom reopens.
+menu.panel('Appearance', () => {
+  sidebar.append(panel);
+  return () => panel.remove();
+});
+```
+
+Pass a synchronous getter instead of a boolean when another control can change the same setting, e.g. `menu.toggle('Auto accept', () => enabled, setEnabled)`. The panel reads it on open. Keep persistent state in the plugin. The original `menu(label, open)` is an alias for `menu.panel`. Users can reopen the hidden panel with Alt + H or by right-clicking the client version.
+
+### Plugin settings
+
+Both entry points receive the same `storage` in their context. Use it for small JSON preferences that should survive UX restarts. Keep temporary selections and timers in memory.
+
+```js
+export default async function ({ storage }) {
+  const input = document.querySelector('#my-plugin-enabled');
+  if (!input) return;
+  input.checked = await storage.get('enabled', false);
+  input.onchange = () => storage.set('enabled', input.checked).catch(console.warn);
+}
+```
+
+Keys are nonempty strings. A missing key returns the fallback (default `undefined`). Stored `false`, `0`, `null` and empty strings are preserved. Pass JSON values and call `set` to save changes. Operations run in call order within one project. Read and write failures reject the promise. Handle failures before enabling automatic actions.
+
+The loader reads the client's installation settings on first use and caches them for this page. The project ID (folder name or root filename including extension) scopes the keys. Renaming changes the ID. Accounts on the same installation share settings. Plugins share a page, so keep secrets out of storage. Existing plugins must opt in and migrate their own legacy keys. Update the HexLoom runtime and restart UX before using recipes that require `storage`.
+
 ### Optional local files
 
 The initializer can use `{ files }` without a manifest. `await files.list()` returns a sorted array of `{ name, url }` for files directly inside the project's `files/` folder. Read with `fetch(url)` or assign the URL to a media element. Filter types in the plugin. No recursion, writing or arbitrary system paths. Dot and underscore prefixes are skipped. Only call `await files.choose()` on user action. It shows a Windows folder chooser and returns the new list, or null on cancellation. If access fails, keep the current content. The selected directory persists in `hexloom.conf` under `files_dir.<project-id>`. Choose a dedicated folder. Other plugins share the same page and can read these files. Do not use it for secrets.

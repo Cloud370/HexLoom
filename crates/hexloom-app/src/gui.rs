@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::{Arc, Mutex};
@@ -24,7 +25,9 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
 };
+use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MB_DEFBUTTON2, MB_ICONINFORMATION, MB_OK, WM_DROPFILES,
     CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetClientRect, GetMessageW,
     GetSystemMetrics, GetWindowLongPtrW, KillTimer, LoadCursorW, LoadImageW, MessageBoxW,
     PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetTimer, SetWindowLongPtrW,
@@ -38,6 +41,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::gdip::{argb, mix_rgb, to_colorref, with_alpha, Canvas, GdiPlusGuard, PointF};
+use crate::import::Import;
 use crate::ops::{self, ClientSelection, InstallStatus, UserConfig};
 
 const HEADER_ICON_64_PARGB: &[u8] = include_bytes!("../../../assets/hexloom-header-64.pargb");
@@ -56,6 +60,7 @@ const DWMWCP_ROUND: u32 = 2;
 
 const WM_SCAN_DONE: u32 = WM_APP + 1;
 const WM_RESTART_DONE: u32 = WM_APP + 2;
+const WM_IMPORT_READY: u32 = WM_APP + 3;
 const TIMER_FEEDBACK_CLEAR: usize = 1;
 const TIMER_SCAN_SPIN: usize = 2;
 
@@ -191,6 +196,7 @@ struct AppState {
     scan_inbox: Arc<Mutex<Option<ScanResult>>>,
     restart_inbox: Arc<Mutex<Option<Result<String, String>>>>,
     restarting_ux: bool,
+    import_inbox: Arc<Mutex<Option<std::io::Result<Import>>>>,
 }
 
 enum DeferredAction {
@@ -236,6 +242,7 @@ impl AppState {
             scan_inbox: Arc::new(Mutex::new(None)),
             restart_inbox: Arc::new(Mutex::new(None)),
             restarting_ux: false,
+            import_inbox: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -1348,11 +1355,26 @@ unsafe fn paint(hwnd: HWND, state: &mut AppState) {
         }
 
         // ─── 6. Transient Footer Feedback ───
-        if let Some((ref note, is_err)) = state.footer_note {
+        {
+            let (note, is_err) = match &state.footer_note {
+                Some((note, err)) => (note.as_str(), *err),
+                None => (
+                    state.tr(
+                        "拖入插件文件、文件夹或 ZIP 即可导入",
+                        "Drop plugin files, folders or ZIPs here to import",
+                    ),
+                    false,
+                ),
+            };
             draw_text(
                 mem_dc,
                 note,
-                RectF { x: 20.0 * s, y: options_y + options_h + 12.0 * s, w: 400.0 * s, h: 16.0 * s },
+                RectF {
+                    x: 20.0 * s,
+                    y: options_y + options_h + 12.0 * s,
+                    w: 400.0 * s,
+                    h: 16.0 * s,
+                },
                 if is_err { pal.danger } else { pal.text2 },
                 f_small,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -1605,10 +1627,141 @@ unsafe fn run_deferred(hwnd: HWND, action: DeferredAction, zh: bool) {
     }
 }
 
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe fn dropped_paths(drop: HDROP) -> Vec<PathBuf> {
+    let count = DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0);
+    let mut paths = Vec::new();
+    for i in 0..count {
+        let len = DragQueryFileW(drop, i, ptr::null_mut(), 0);
+        let mut buf = vec![0; len as usize + 1];
+        if len == 0 || DragQueryFileW(drop, i, buf.as_mut_ptr(), len + 1) != len {
+            paths.clear();
+            break;
+        }
+        paths.push(std::ffi::OsString::from_wide(&buf[..len as usize]).into());
+    }
+    DragFinish(drop);
+    paths
+}
+
+// Modal dialogs pump messages. Do not hold an AppState borrow across MessageBoxW.
+unsafe fn confirm_import(hwnd: HWND, result: std::io::Result<Import>, zh: bool) {
+    let tr = |cn, en| if zh { cn } else { en };
+    let title = to_wide(tr("HexLoom · 导入插件", "HexLoom · Import plugins"));
+    let show = |text: &str, flags| MessageBoxW(hwnd, to_wide(text).as_ptr(), title.as_ptr(), flags);
+    let plan = match result {
+        Ok(plan) => plan,
+        Err(e) => {
+            let msg = tr(
+                "无法导入，请检查插件入口、路径和大小。",
+                "Check plugin entries, paths and size.",
+            );
+            show(&format!("{msg}\n{e}"), MB_OK | MB_ICONWARNING);
+            return;
+        }
+    };
+    let count = plan.count();
+    let rows = plan.preview(zh);
+    let pages = rows.chunks(12);
+    let total = pages.len();
+    for (i, page) in pages.enumerate() {
+        let names = page.join("\n");
+        let question = if count == 0 {
+            tr(
+                "均已存在，未导入。",
+                "All items already exist. Nothing imported.",
+            )
+            .to_owned()
+        } else if i + 1 < total {
+            format!(
+                "{} ({}/{total})",
+                tr("继续查看？", "Review next page?"),
+                i + 1
+            )
+        } else if zh {
+            format!("导入 {count} 个插件？默认关闭，请仅启用可信插件。")
+        } else {
+            format!("Import {count} disabled plugins? Enable only plugins you trust.")
+        };
+        let flags = if count == 0 {
+            MB_OK
+        } else {
+            MB_YESNO | MB_DEFBUTTON2
+        };
+        let answer = show(
+            &format!("{names}\n\n{question}"),
+            flags | MB_ICONINFORMATION,
+        );
+        if count > 0 && answer != IDYES {
+            return;
+        }
+    }
+    if count == 0 {
+        return;
+    }
+    let done = plan.install();
+    let msg = if zh {
+        format!("已导入 {done}/{count} 个插件。请到客户端「HexLoom → 插件管理」中启用。")
+    } else {
+        format!(
+            "Imported {done}/{count}. Enable them in the client under HexLoom → Manage plugins."
+        )
+    };
+    show(
+        &msg,
+        MB_OK
+            | if done == count {
+                MB_ICONINFORMATION
+            } else {
+                MB_ICONWARNING
+            },
+    );
+}
+
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState;
     match msg {
         WM_ERASEBKGND => 1,
+        WM_DROPFILES => {
+            let paths = dropped_paths(wparam as HDROP);
+            if ptr.is_null() || paths.is_empty() {
+                return 0;
+            }
+            DragAcceptFiles(hwnd, 0);
+            let state = &mut *ptr;
+            let inbox = state.import_inbox.clone();
+            let reading = state.tr("正在读取插件…", "Reading plugins…");
+            state.set_transient_note(hwnd, reading, false);
+            InvalidateRect(hwnd, ptr::null(), 0);
+            let target = hwnd as isize;
+            std::thread::spawn(move || {
+                let root = ops::resolve_data_paths(&ops::load_config()).0;
+                let result = Import::prepare(root, paths);
+                if let Ok(mut slot) = inbox.lock() {
+                    *slot = Some(result);
+                }
+                PostMessageW(target as HWND, WM_IMPORT_READY, 0, 0);
+            });
+            0
+        }
+        WM_IMPORT_READY if !ptr.is_null() => {
+            let result = (*ptr)
+                .import_inbox
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take());
+            (*ptr).footer_note = None;
+            if let Some(plan) = result {
+                confirm_import(hwnd, plan, (*ptr).cfg.lang_zh);
+            }
+            DragAcceptFiles(hwnd, 1);
+            InvalidateRect(hwnd, ptr::null(), 0);
+            0
+        }
         // The activation click was aimed at the old target or action.
         WM_MOUSEACTIVATE if !ptr.is_null() && (lparam as u32 & 0xffff) == HTCLIENT => {
             let state = &mut *ptr;
@@ -1904,6 +2057,7 @@ pub fn run_gui() {
         state.spawn_background_scan(hwnd);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
 
+        DragAcceptFiles(hwnd, 1);
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
 
@@ -1928,6 +2082,33 @@ pub fn run_gui() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_drop_reads_all_unicode_paths() {
+        use windows_sys::Win32::System::Memory::{
+            GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+        };
+        let paths = "C:\\示例 文件.js\0D:\\themes.zip\0\0"
+            .encode_utf16()
+            .collect::<Vec<_>>();
+        // Win32 DROPFILES header, followed by a double-NUL-terminated UTF-16 list.
+        let header = [20_u32, 0, 0, 0, 1];
+        unsafe {
+            let drop = GlobalAlloc(GMEM_MOVEABLE, 20 + paths.len() * 2);
+            let data = GlobalLock(drop).cast::<u8>();
+            assert!(!data.is_null());
+            ptr::copy_nonoverlapping(header.as_ptr().cast(), data, 20);
+            ptr::copy_nonoverlapping(paths.as_ptr().cast(), data.add(20), paths.len() * 2);
+            GlobalUnlock(drop);
+            assert_eq!(
+                dropped_paths(drop),
+                [
+                    PathBuf::from(r"C:\示例 文件.js"),
+                    PathBuf::from(r"D:\themes.zip")
+                ]
+            );
+        }
+    }
 
     #[test]
     fn switching_back_follows_the_live_client_until_a_manual_choice() {

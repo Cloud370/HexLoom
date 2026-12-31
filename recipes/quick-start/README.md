@@ -2,7 +2,7 @@
 
 空闲时直接打开模式选择，已有房间时保留房间。首次点「主页」时再加载活动网页。匹配、选人和对局仍由客户端处理。插件不会创建房间、退出房间或启动匹配。
 
-把整个 `quick-start/` 复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 刷新。临时停用时把目录改成 `.quick-start/`，恢复原名即可重新启用。两种操作后都要刷新。
+把整个 `quick-start/` 复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 刷新。也可以拖入启动器，在客户端 HexLoom 的「插件管理」中勾选「快速启动」并刷新。这个示例没有注册日常操作，仍可在管理列表里开关。手动停用时把目录改成 `.quick-start/`，恢复原名即可重新启用。
 
 从旧示例升级时，请先移走或停用 `quiet-start/` 和 `quick-load/`，避免多次接管首次导航。
 

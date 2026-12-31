@@ -8,27 +8,33 @@ import { runInNewContext } from 'node:vm';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const loader = read('../crates/core/src/preload.js').replaceAll('import(', 'load(');
 
-async function boot(entries, safeMode = false, lcu = {}) {
+async function boot(entries, safeMode = false, lcu = {}, request, welcome, panel = () => {}) {
   const document = Object.assign(new EventTarget(), { readyState: 'loading' });
   const window = {};
   const timers = new Set();
   const errors = [];
+  const loaded = [];
   const js = Object.keys(entries).map(path => ({ path, mtime: 1 }));
   runInNewContext(loader, {
-    window, document,
+    window, document, structuredClone,
     console: { info() {}, warn() {}, error: (...args) => errors.push(args) },
     setInterval() {},
     setTimeout(fn) { timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
-    fetch: async () => ({ ok: true, json: async () => ({ js, safeMode }) }),
+    fetch: async (url, options) => url.endsWith('/manifest.json')
+      ? { ok: true, json: async () => ({ js, safeMode }) }
+      : request(url, options),
     load: async url => {
       const path = decodeURIComponent(new URL(url).pathname.slice(1));
+      if (path === '__hexloom/panel.js') return { default: panel };
+      if (path === '__hexloom/welcome.js') return { default: welcome };
+      if (Object.hasOwn(entries, path)) loaded.push(path);
       return { default: path === '__hexloom/lcu.js' ? lcu : entries[path] };
     },
   });
   await tick();
   return {
-    errors, timers, refresh: window.HexLoom.reloadCss,
+    errors, loaded, timers, refresh: window.HexLoom.reloadCss,
     async ready() { document.dispatchEvent(new Event('DOMContentLoaded')); await tick(); },
   };
 }
@@ -56,6 +62,196 @@ test('independent directories, shared context within one directory, no repeated 
   await client.refresh();
   await tick();
   assert.equal(seen.length, 2);
+});
+
+test('bare root files load once without a default export or project folder', async () => {
+  const client = await boot({ '独立脚本.js': undefined, 'demo.mjs': undefined });
+  assert.deepEqual(client.loaded, []);
+  await client.ready();
+  await client.refresh();
+  assert.deepEqual(client.loaded, ['独立脚本.js', 'demo.mjs']);
+  assert.deepEqual(client.errors, []);
+});
+
+function installSettings(saved) {
+  return async (url, options) => {
+    assert.ok(url.startsWith('/data-store/v1/install-settings/hexloom-'));
+    if (options.method === 'POST') {
+      saved.set(url, JSON.parse(options.body));
+      return { ok: true, status: 204 };
+    }
+    return { ok: true, status: saved.has(url) ? 200 : 204, json: async () => saved.get(url) };
+  };
+}
+
+async function pluginStorage(id, saved) {
+  let storage;
+  await boot({ [id + '/preload.js']: ctx => { storage = ctx.storage; } }, false, {}, installSettings(saved));
+  return storage;
+}
+
+test('panel accepts optional actions per project and shares settings with welcome', async () => {
+  const saved = new Map();
+  const lcu = { rcp: { whenReady: async () => {} } };
+  let ui, remove, obsolete, welcomeStorage, refreshes = 0;
+  const entries = {
+    'theme/preload.js': ({ menu }) => { obsolete = menu('A', () => {}); },
+    'theme/index.js': ({ menu }) => { remove = menu.panel('Appearance', () => 'theme'); },
+    'test.js': ({ menu }) => menu.action('Appearance', () => 'test'),
+  };
+  const run = async safe => {
+    const client = await boot(entries, safe, lcu, installSettings(saved),
+      ctx => { welcomeStorage = ctx.storage; }, ctx => {
+        ui = ctx;
+        return () => { refreshes++; };
+      });
+    await client.ready();
+    assert.deepEqual(client.errors, []);
+  };
+  await run(true);
+  assert.equal(ui, undefined);
+  await run(false);
+  assert.equal(ui.storage, welcomeStorage);
+  assert.equal(ui.menuItems.size, 2);
+  const initial = refreshes;
+  obsolete();
+  assert.equal(refreshes, initial);
+  assert.equal(ui.menuItems.get('theme').kind, 'panel');
+  assert.equal(ui.menuItems.get('theme').run(), 'theme');
+  remove();
+  assert.equal(refreshes, initial + 1);
+  assert.equal(ui.menuItems.size, 1);
+  assert.equal(ui.menuItems.get('test.js').kind, 'action');
+  assert.equal(ui.menuItems.get('test.js').run(), 'test');
+  const menu = ui.projectMenu('switch');
+  assert.throws(() => menu.toggle('Invalid', null, () => {}), /boolean/);
+  assert.throws(() => menu.action(' ', () => {}), /label/);
+  let active = false;
+  const off = menu.toggle('Enabled', () => active, value => { active = value; });
+  assert.equal(refreshes, initial + 2);
+  const item = ui.menuItems.get('switch');
+  assert.equal(item.kind, 'toggle');
+  assert.equal(item.checked(), false);
+  item.run(true);
+  assert.equal(item.checked(), true);
+  off();
+  assert.equal(ui.menuItems.size, 1);
+  await ui.storage.set('hideIcon', true);
+  await welcomeStorage.set('welcomed', true);
+  await run(false);
+  assert.equal(await ui.storage.get('hideIcon'), true);
+  assert.equal(await ui.storage.get('welcomed'), true);
+});
+
+test('welcome waits for an idle, visible lobby and persists once across fresh loads', async () => {
+  const saved = new Map(), cards = [];
+  let loaded = 0, phase, mutation, splash = true, fail = true;
+  const document = Object.assign(new EventTarget(), {
+    hidden: true, documentElement: { lang: 'zh-CN' }, querySelector: () => splash,
+  });
+  const lcu = {
+    rcp: { whenReady: async name => assert.equal(name, 'rcp-fe-lol-navigation') },
+    onGameflowPhase(fn) { phase = fn; return () => { phase = null; }; },
+  };
+  const show = runInNewContext(read('../crates/core/src/welcome.js')
+    .replace('export default function welcome', '(function welcome') + ')', {
+    document,
+    MutationObserver: class {
+      constructor(fn) { this.fn = fn; }
+      observe() { mutation = this.fn; }
+      disconnect() { mutation = null; }
+    },
+    fetch: async (url, options) => {
+      assert.equal(url, '/lol-rewards/v1/celebrations/fsc');
+      assert.equal(options.method, 'POST');
+      cards.push(JSON.parse(options.body));
+      return { ok: !fail, status: fail ? 503 : 204 };
+    },
+  });
+  const start = async (safe = false) => {
+    const client = await boot({}, safe, lcu, installSettings(saved), ctx => { loaded++; show(ctx); });
+    await client.ready();
+    await client.refresh();
+    await tick();
+  };
+  await start(true);
+  assert.equal(loaded, 0);
+  await start();
+  phase('Lobby');
+  assert.equal(cards.length, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  phase('ChampSelect');
+  splash = false;
+  mutation();
+  assert.equal(cards.length, 0);
+  phase('None');
+  await tick();
+  assert.equal(saved.size, 0);
+  assert.equal(phase, null);
+  assert.equal(mutation, null);
+  assert.equal(cards.length, 1);
+  fail = false;
+  await start();
+  phase('Lobby');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  assert.equal(cards.length, 2);
+  assert.equal(cards[1].canvas.title, 'HexLoom 已就绪');
+  assert.equal(cards[1].rewards[0].image, 'https://plugins/__hexloom/logo.svg');
+  assert.equal(saved.size, 1);
+  await start();
+  assert.equal(loaded, 2);
+});
+
+test('storage is lazy, scoped to the project and shared between both entries', async () => {
+  const saved = new Map(), requests = [];
+  let first, second, root;
+  const client = await boot({
+    '主题 #1/preload.js': ctx => { first = ctx.storage; },
+    '主题 #1/index.js': ctx => { second = ctx.storage; },
+    'test.js': ctx => { root = ctx.storage; },
+  }, false, {}, (url, options) => {
+    requests.push(url);
+    return installSettings(saved)(url, options);
+  });
+  await client.ready();
+  assert.equal(first, second);
+  assert.deepEqual(requests, []);
+  assert.equal(await first.get('empty', false), false);
+  assert.equal(await first.get('constructor'), undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0], '/data-store/v1/install-settings/hexloom-' + encodeURIComponent('主题 #1'));
+  const input = { nested: [1] };
+  const writing = first.set('theme', input);
+  input.nested.push(2);
+  await Promise.all([writing, first.set('__proto__', false), root.set('theme', null)]);
+  (await second.get('theme')).nested.push(3);
+  assert.deepEqual(await first.get('theme'), { nested: [1] });
+  assert.equal(await root.get('theme', true), null);
+  const fresh = await pluginStorage('主题 #1', saved);
+  assert.equal(await fresh.get('__proto__', true), false);
+  assert.deepEqual(await fresh.get('theme'), { nested: [1] });
+  assert.equal(saved.size, 2);
+});
+
+test('failed storage operations preserve the last good state and allow retries', async () => {
+  let storage, fail = true;
+  const saved = new Map();
+  await boot({ 'a/preload.js': ctx => { storage = ctx.storage; } }, false, {},
+    (url, options) => fail ? { ok: false, status: 503 } : installSettings(saved)(url, options));
+  await assert.rejects(storage.get('enabled', false), /503/);
+  fail = false;
+  await storage.set('enabled', true);
+  fail = true;
+  await assert.rejects(storage.set('enabled', false), /503/);
+  fail = false;
+  await assert.rejects(storage.set('key', undefined), /JSON/);
+  await assert.rejects(storage.get(''), /key/);
+  await storage.set('count', 0);
+  const fresh = await pluginStorage('a', saved);
+  assert.equal(await fresh.get('enabled'), true);
+  assert.equal(await fresh.get('count', 1), 0);
 });
 
 test('safe mode and preload timeout', async () => {
@@ -219,8 +415,8 @@ test('quick-start waits for visible teammates and a hit-testable control, then c
 });
 
 // Exercise the recipe with a virtual clock and a mock LCU. No matchmaking calls.
-function readyCheckHarness(saved = new Map()) {
-  const source = read('../recipes/auto-accept/index.js').replace('export default function', '(function');
+async function readyCheckHarness(saved = new Map(), legacy = new Map()) {
+  const source = read('../recipes/auto-accept/index.js').replace('export default async function', '(async function');
   const posts = [];
   const window = new EventTarget();
   const document = new EventTarget();
@@ -245,7 +441,7 @@ function readyCheckHarness(saved = new Map()) {
   });
   const init = runInNewContext(source + ')', {
     document, window, performance: { now: () => now },
-    localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
+    localStorage: { getItem: k => legacy.get(k) ?? null },
     MutationObserver: class {
       constructor(fn) { mutations = fn; }
       observe() { observing = true; }
@@ -258,13 +454,15 @@ function readyCheckHarness(saved = new Map()) {
       return { ok: true, json: async () => ({ ...state }) };
     },
   });
-  init({ id: 'auto-accept', lcu: {
+  let toggle;
+  const menu = { toggle(label, read, change) { toggle = { label, read, change }; } };
+  await init({ id: 'auto-accept', menu, storage: await pluginStorage('auto-accept', saved), lcu: {
     rcp: { postInit: (_, fn) => fn({ _screenRoot: screen }) },
     onGameflowPhase(fn) { phase = fn; return () => {}; },
     onEvent(_, fn) { update = fn; return () => {}; },
   } });
   return {
-    posts, state, phase, window, events,
+    posts, state, phase, window, events, toggle,
     update(data) { update(data); },
     get observing() { return observing; },
     get checks() { return checks; },
@@ -279,8 +477,26 @@ function readyCheckHarness(saved = new Map()) {
   };
 }
 
-test('auto-accept scopes DOM work to the visible lobby and handles button replacement', () => {
-  const h = readyCheckHarness();
+test('auto-accept synchronizes panel and lobby in both directions across a restart', async () => {
+  const saved = new Map();
+  const h = await readyCheckHarness(saved);
+  h.phase('Lobby');
+  assert.equal(h.toggle.read(), false);
+  h.toggle.change(true);
+  assert.equal(h.checkbox.input.checked, true);
+  h.set(false);
+  assert.equal(h.toggle.read(), false);
+  h.phase('None');
+  h.toggle.change(true);
+  h.phase('Lobby');
+  assert.equal(h.checkbox.input.checked, true);
+  await tick();
+  assert.equal((await readyCheckHarness(saved)).toggle.read(), true);
+  assert.deepEqual(h.posts, []);
+});
+
+test('auto-accept scopes DOM work to the visible lobby and handles button replacement', async () => {
+  const h = await readyCheckHarness();
   h.phase('None');
   assert.equal(h.checks, 0);
   h.events.hide();
@@ -310,7 +526,7 @@ test('auto-accept scopes DOM work to the visible lobby and handles button replac
 
 test('auto-accept remembers both choices across reloads without saving a one-round skip', async () => {
   const saved = new Map();
-  const first = readyCheckHarness(saved);
+  const first = await readyCheckHarness(saved);
   first.phase('Lobby');
   assert.equal(first.checkbox.input.checked, false);
   first.set(true);
@@ -318,7 +534,8 @@ test('auto-accept remembers both choices across reloads without saving a one-rou
   first.button.onclick();
   first.window.dispatchEvent(new Event('pagehide'));
 
-  const second = readyCheckHarness(saved);
+  await tick();
+  const second = await readyCheckHarness(saved);
   second.phase('None');
   second.phase('Lobby');
   assert.equal(second.checkbox.input.checked, true);
@@ -329,7 +546,8 @@ test('auto-accept remembers both choices across reloads without saving a one-rou
   second.set(false);
   second.window.dispatchEvent(new Event('pagehide'));
 
-  const third = readyCheckHarness(saved);
+  await tick();
+  const third = await readyCheckHarness(saved);
   third.phase('Lobby');
   assert.equal(third.checkbox.input.checked, false);
   third.phase('ReadyCheck');
@@ -337,8 +555,27 @@ test('auto-accept remembers both choices across reloads without saving a one-rou
   assert.deepEqual(third.posts, []);
 });
 
+test('auto-accept migrates once and the latest toggle survives a fresh UX', async () => {
+  const saved = new Map();
+  const legacy = new Map([['hexloom.auto-accept.enabled', 'true']]);
+  const h = await readyCheckHarness(saved, legacy);
+  h.phase('Lobby');
+  assert.equal(h.checkbox.input.checked, true);
+  await tick();
+  const fresh = await readyCheckHarness(saved);
+  fresh.phase('Lobby');
+  assert.equal(fresh.checkbox.input.checked, true);
+  fresh.set(false);
+  fresh.set(true);
+  fresh.set(false);
+  await tick();
+  const next = await readyCheckHarness(saved, legacy);
+  next.phase('Lobby');
+  assert.equal(next.checkbox.input.checked, false);
+});
+
 test('auto-accept starts off and submits once, with explicit decline only while pending', async () => {
-  const h = readyCheckHarness();
+  const h = await readyCheckHarness();
   h.phase('ReadyCheck');
   await h.advance(4000);
   assert.deepEqual(h.posts, []);
@@ -361,7 +598,7 @@ test('auto-accept starts off and submits once, with explicit decline only while 
 
 test('auto-accept respects cancellation, stale timers, manual responses and round changes', async () => {
   for (const scenario of ['off', 'manual', 'responded', 'hidden', 'expired', 'deleted', 'changed', 'unload']) {
-    const h = readyCheckHarness();
+    const h = await readyCheckHarness();
     h.phase('Lobby');
     h.set(true);
     if (scenario === 'off') h.set(false);
@@ -443,12 +680,12 @@ test('wallpaper filters non-media, preserves playback on cancel, and ignores sta
     .replace('export default function', '(function')
     .replace('export default async function', '(async function')
     .replace("import('./panel.js')", 'getPanel()');
-  let player, library;
+  let player, library, native;
   const saved = new Map();
   const init = runInNewContext(source + ')', {
     document: { readyState: 'complete', getElementById: () => player },
-    localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
-    getPanel: () => ({ default(id, lcu, lib) { library = lib; } }),
+    localStorage: { getItem: k => k.endsWith('.native') ? 'frame chat' : 'a.mp4' },
+    getPanel: () => ({ default(ctx, lib, options) { library = lib; native = options; } }),
   });
   const wallpaper = {
     clear() { if (player) player.isConnected = false; player = null; },
@@ -458,7 +695,10 @@ test('wallpaper filters non-media, preserves playback on cancel, and ignores sta
     },
   };
   const entries = ['one.txt', 'a.mp4', 'b.WEBM'].map(name => ({ name, url: name }));
-  await init({ id: 'wallpaper', files: { list: async () => entries }, lcu: { wallpaper } });
+  const start = async () => init({ id: 'wallpaper', storage: await pluginStorage('wallpaper', saved),
+    files: { list: async () => entries }, lcu: { wallpaper } });
+  await start();
+  assert.deepEqual([...native], ['frame', 'chat']);
   const first = player;
   first.dispatchEvent(new Event('playing'));
   assert.equal(first.url, 'a.mp4');
@@ -468,7 +708,10 @@ test('wallpaper filters non-media, preserves playback on cancel, and ignores sta
   first.dispatchEvent(new Event('error'));
   player.dispatchEvent(new Event('playing'));
   assert.equal(player.url, 'b.WEBM');
-  assert.equal(saved.get('hexloom.wallpaper.file'), 'b.WEBM');
+  await tick();
+  await start();
+  assert.equal(player.url, 'b.WEBM');
+  assert.deepEqual([...native], ['frame', 'chat']);
   await assert.rejects(library.refresh(Promise.reject(Error('read error'))));
   assert.equal(player.url, 'b.WEBM');
   player.dispatchEvent(new Event('error'));

@@ -14,11 +14,11 @@ use hexloom_cef_sys::{
     CefUtf16, ERR_FILE_NOT_FOUND, ERR_NONE,
 };
 
+use hexloom_host::plugins;
+
 use crate::config::Config;
 use crate::files;
 use crate::{is_safe_mode, log_info, log_warn};
-
-const LCU_BUS_JS: &str = include_str!("lcu.js");
 
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -136,40 +136,38 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+fn plugin_list(root: &Path) -> std::io::Result<Vec<u8>> {
+    let rows = plugins::discover(root, true)?.map(|p| {
+        let header = p.header();
+        let js = p.has_script();
+        format!(
+            r#"{{"file":"{}","id":"{}","name":"{}","description":"{}","version":"{}","js":{js}}}"#,
+            json_escape(&p.name), json_escape(p.id()), json_escape(&header.name),
+            json_escape(&header.description), json_escape(&header.version),
+        )
+    }).collect::<Vec<_>>();
+    Ok(format!("[{}]", rows.join(",")).into_bytes())
+}
+
 fn build_manifest_json(plugins_dir: &Path) -> Vec<u8> {
     let safe_mode = is_safe_mode();
     let mut css_entries: Vec<(String, u128)> = Vec::new();
     let mut js_entries: Vec<(String, u128)> = Vec::new();
 
     if !safe_mode {
-        if let Ok(rd) = fs::read_dir(plugins_dir) {
-            for entry in rd.flatten() {
-                let file_name = entry.file_name();
-                let name = file_name.to_string_lossy();
-                if name.starts_with('.') || name.starts_with('_') {
-                    continue;
-                }
-                let path = entry.path();
-                if path.is_file() {
-                    let lower = name.to_ascii_lowercase();
-                    if lower.ends_with(".css") {
-                        css_entries.push((name.into_owned(), file_mtime_ms(&path)));
-                    } else if lower.ends_with(".js") || lower.ends_with(".mjs") {
-                        js_entries.push((name.into_owned(), file_mtime_ms(&path)));
-                    }
-                } else if path.is_dir() {
-                    for css_name in ["theme.css", "style.css", "index.css"] {
-                        let p = path.join(css_name);
-                        if p.is_file() {
-                            css_entries.push((format!("{name}/{css_name}"), file_mtime_ms(&p)));
-                        }
-                    }
-                    for js_name in ["preload.js", "index.js"] {
-                        let p = path.join(js_name);
-                        if p.is_file() {
-                            js_entries.push((format!("{name}/{js_name}"), file_mtime_ms(&p)));
-                        }
-                    }
+        if let Ok(projects) = plugins::discover(plugins_dir, false) {
+            for project in projects {
+                for path in project.entries {
+                    let Ok(relative) = path.strip_prefix(plugins_dir) else {
+                        continue;
+                    };
+                    let relative = relative.to_string_lossy().replace('\\', "/");
+                    let entries = if plugins::is_css(&path) {
+                        &mut css_entries
+                    } else {
+                        &mut js_entries
+                    };
+                    entries.push((relative, file_mtime_ms(&path)));
                 }
             }
         }
@@ -179,7 +177,8 @@ fn build_manifest_json(plugins_dir: &Path) -> Vec<u8> {
     js_entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     // Minimize disclosure: do not expose local filesystem paths in manifest JSON
-    let mut json = format!("{{\"safeMode\":{safe_mode},\"css\":[");
+    let hotkeys = Config::get().hotkeys;
+    let mut json = format!("{{\"safeMode\":{safe_mode},\"hotkeys\":{hotkeys},\"css\":[");
     for (i, (p, m)) in css_entries.iter().enumerate() {
         if i > 0 {
             json.push(',');
@@ -293,7 +292,7 @@ unsafe fn read_header(request: *mut cef_request_t, name: &str) -> Option<String>
 }
 
 // CEF open callbacks are designed to be resumed asynchronously. Only the
-// callback moves to the picker thread, never a request or the handler state.
+// callback moves to the worker thread, never a request or the handler state.
 struct OpenCallback(CefRef<cef_callback_t>);
 unsafe impl Send for OpenCallback {}
 impl OpenCallback {
@@ -340,14 +339,60 @@ fn pick_directory(id: &str, status: &AtomicU16) -> u16 {
     200
 }
 
-fn choose_directory(id: String, cb: CefRef<cef_callback_t>, status: Arc<AtomicU16>) -> bool {
+// No paths, clipboard contents or commands are supplied by the renderer.
+enum DesktopAction {
+    Choose(String),
+    SetEnabled(String, bool),
+    OpenPlugins,
+    OpenData,
+    CopyPrompt,
+}
+
+impl DesktopAction {
+    fn run(self, status: &AtomicU16) -> u16 {
+        if status.load(Ordering::Acquire) == 0 {
+            return 204;
+        }
+        let result = match self {
+            Self::SetEnabled(name, enabled) => {
+                return match plugins::set_enabled(&Config::get().plugins_dir, &name, enabled) {
+                    Ok(()) => 204,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => 409,
+                    Err(_) => 500,
+                };
+            }
+            Self::Choose(id) => return pick_directory(&id, status),
+            Self::CopyPrompt => hexloom_host::build_ai_prompt(&hexloom_host::load_config())
+                .and_then(|text| hexloom_host::copy_text_to_clipboard(std::ptr::null_mut(), &text)),
+            Self::OpenPlugins | Self::OpenData => {
+                let config = Config::get();
+                let dir = if matches!(self, Self::OpenPlugins) {
+                    &config.plugins_dir
+                } else {
+                    &config.data_dir
+                };
+                if !dir.is_dir() {
+                    return 400;
+                }
+                hexloom_host::open_path_in_shell(dir)
+            }
+        };
+        if result.is_ok() {
+            204
+        } else {
+            500
+        }
+    }
+}
+
+fn run_action(action: DesktopAction, cb: CefRef<cef_callback_t>, status: Arc<AtomicU16>) -> bool {
     static OPEN: AtomicBool = AtomicBool::new(false);
     if OPEN.swap(true, Ordering::AcqRel) {
         return false;
     }
     let callback = OpenCallback(cb);
     let result = std::thread::Builder::new().spawn(move || {
-        let code = pick_directory(&id, &status);
+        let code = action.run(&status);
         OPEN.store(false, Ordering::Release);
         if status
             .compare_exchange(102, code, Ordering::AcqRel, Ordering::Acquire)
@@ -395,27 +440,41 @@ unsafe extern "C" fn rh_open(
             let config = Config::get();
             let plugins_dir = &config.plugins_dir;
             let files_path = path_only.strip_prefix("/__hexloom/files/");
-            if let Some(project) = files_path.and_then(|p| p.strip_suffix("/")) {
+            let project = files_path.and_then(|p| p.strip_suffix("/"));
+            let command = path_only.strip_prefix("/__hexloom/actions/");
+            if project.is_some() || command.is_some() {
                 let method = req
                     .get_method
                     .map(|f| CefScopedStr::from_raw(f(req_ptr)).to_string_lossy());
                 if method.as_deref() == Some("POST") {
-                    let id = percent_decode(project);
                     let local = origin_hdr
                         .as_deref()
                         .and_then(|s| s.strip_prefix("https://127.0.0.1:"))
                         .is_some_and(|port| port.parse::<u16>().is_ok());
-                    if !is_safe_mode()
-                        && local
-                        && !handle_request.is_null()
-                        && files::project_path(plugins_dir, &id).is_some()
-                    {
-                        let status = obj.state.1.get_or_init(|| Arc::new(AtomicU16::new(102)));
-                        *handle_request = 0;
-                        if cb.is_some_and(|cb| choose_directory(id, cb, status.clone())) {
-                            return 1;
+                    if !is_safe_mode() && local && !handle_request.is_null() {
+                        let action = match command {
+                            Some("open-plugins") => Some(DesktopAction::OpenPlugins),
+                            Some("open-data") => Some(DesktopAction::OpenData),
+                            Some("copy-prompt") => Some(DesktopAction::CopyPrompt),
+                            Some(op) => op.split_once('/').and_then(|(verb, file)| match verb {
+                                "enable" | "disable" => Some(DesktopAction::SetEnabled(
+                                    percent_decode(file),
+                                    verb == "enable",
+                                )),
+                                _ => None,
+                            }),
+                            None => project
+                                .map(percent_decode)
+                                .filter(|id| files::project_path(plugins_dir, id).is_some())
+                                .map(DesktopAction::Choose),
+                        };
+                        if let (Some(action), Some(cb)) = (action, cb) {
+                            let status = obj.state.1.get_or_init(|| Arc::new(AtomicU16::new(102)));
+                            *handle_request = 0;
+                            if run_action(action, cb, status.clone()) {
+                                return 1;
+                            }
                         }
-                        status.store(403, Ordering::Release);
                     }
                     state.status = 403;
                     state.status_text = "Forbidden";
@@ -439,23 +498,24 @@ unsafe extern "C" fn rh_open(
                 Some((dir, percent_decode(file)))
             });
 
-            if path_only == "/__hexloom/manifest.json" {
-                let bytes = build_manifest_json(plugins_dir);
+            let builtin = match path_only {
+                "/__hexloom/plugins.json" if !is_safe_mode() && state.cors_origin.is_some() => {
+                    plugin_list(plugins_dir).ok()
+                }
+                "/__hexloom/manifest.json" => Some(build_manifest_json(plugins_dir)),
+                "/__hexloom/lcu.js" => Some(include_bytes!("lcu.js").to_vec()),
+                "/__hexloom/panel.js" => Some(include_bytes!("panel.js").to_vec()),
+                "/__hexloom/welcome.js" => Some(include_bytes!("welcome.js").to_vec()),
+                "/__hexloom/logo.svg" => {
+                    Some(include_bytes!("../../../assets/hexloom-icon.svg").to_vec())
+                }
+                _ => None,
+            };
+            if let Some(bytes) = builtin {
                 let len = bytes.len() as u64;
                 state.status = 200;
                 state.status_text = "OK";
-                state.mime = "application/json; charset=utf-8";
-                state.content_length = len as i64;
-                state.range_start = 0;
-                state.range_end_excl = len;
-                state.cursor = 0;
-                state.source = BodySource::Memory(bytes);
-            } else if path_only == "/__hexloom/lcu.js" {
-                let bytes = LCU_BUS_JS.as_bytes().to_vec();
-                let len = bytes.len() as u64;
-                state.status = 200;
-                state.status_text = "OK";
-                state.mime = "text/javascript; charset=utf-8";
+                state.mime = mime_for_path(Path::new(path_only));
                 state.content_length = len as i64;
                 state.range_start = 0;
                 state.range_end_excl = len;
@@ -639,7 +699,8 @@ unsafe extern "C" fn rh_get_response_headers(
         Some(200) => (200, "OK"),
         Some(204) => (204, "No Content"),
         Some(400) => (400, "Invalid directory"),
-        Some(_) => (500, "Folder selection failed"),
+        Some(409) => (409, "Plugin already exists"),
+        Some(_) => (500, "Desktop action failed"),
         None => (state.status, state.status_text),
     };
     if let Some(set_status) = resp.set_status {
@@ -665,7 +726,8 @@ unsafe extern "C" fn rh_get_response_headers(
         if let Some(set_err) = resp.set_error {
             set_err(
                 resp_ptr,
-                if state.status == 404 {
+                // Async desktop actions replace the initial 404 with their result.
+                if status == 404 {
                     ERR_FILE_NOT_FOUND
                 } else {
                     ERR_NONE

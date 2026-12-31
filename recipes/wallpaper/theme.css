@@ -72,11 +72,6 @@
   opacity: 0;
 }
 
-/* A normal flex row above the social toolbar. No overlay on the version or roster. */
-.lol-social-lower-pane-container > lol-uikit-flat-button-secondary[data-hl="wallpaper"] {
-  flex: 0 0 32px;
-  margin: 4px 6px 6px;
-}
 lc-tooltip-content[data-hl="wallpaper"] {
   text-align: left;
   display: block;
@@ -85,7 +80,7 @@ lc-tooltip-content[data-hl="wallpaper"] {
 }
 .rcp-fe-viewport-sidebar > section[data-hl="wallpaper"] {
   position: fixed;
-  bottom: 76px;
+  bottom: 40px;
   right: 6px;
   width: 234px;
   padding: 18px;
@@ -116,5 +111,5 @@ section[data-hl="wallpaper"] > div {
 section[data-hl="wallpaper"] lol-uikit-flat-button-secondary { flex: 1; }
 section[data-hl="wallpaper"] lol-uikit-flat-checkbox { margin-bottom: 15px; }
 section[data-hl="wallpaper"] lol-uikit-flat-checkbox:last-child { margin-bottom: 0; }
-body:has(.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element)
+body:has(.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element, .vignette-celebration)
   .rcp-fe-viewport-sidebar > section[data-hl="wallpaper"] { display: none; }

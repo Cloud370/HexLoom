@@ -1,5 +1,6 @@
-// The native sidebar owns the trigger, so it leaves with the sidebar.
-export default function (id, lcu, library, files) {
+// The shared HexLoom menu opens this panel inside the native sidebar.
+export default function ({ id, lcu, files, storage, menu }, library, saved) {
+  if (!menu?.panel) throw Error('请更新 HexLoom 并重启 UX 以使用外观面板');
   const options = {
     frame: ['房间头像框', '显示所有成员的头像框。'],
     banner: ['房间旗帜', '显示所有成员头像背后的旗帜。'],
@@ -7,10 +8,9 @@ export default function (id, lcu, library, files) {
     chat: ['房间聊天', '显示左下角的消息和输入框。'],
     progress: ['邀请与活动', '显示右下角的邀请列表和活动进度。'],
   };
-  const key = 'hexloom.' + id + '.native';
-  const native = new Set((localStorage.getItem(key) || '').split(' ').filter(Boolean));
+  const native = new Set(Array.isArray(saved) ? saved : []);
   const root = document.documentElement;
-  const blocked = '.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element';
+  const blocked = '.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element, .vignette-celebration';
   function element(tag, text) {
     const node = document.createElement(tag);
     node.dataset.hl = id;
@@ -24,37 +24,35 @@ export default function (id, lcu, library, files) {
     tip.append(element('lc-tooltip-content', text));
     target.append(tip);
   }
-  const button = element('lol-uikit-flat-button-secondary', '外观');
-  button.setAttribute('aria-expanded', 'false');
   const panel = element('section');
   panel.setAttribute('aria-label', '外观');
   // Same elements, option slots and "selected" event as Settings > Window Size.
-  const menu = element('lol-uikit-framed-dropdown');
-  menu.setAttribute('aria-label', '壁纸');
-  menu.setAttribute('direction', 'upward');
-  menu.addEventListener('selected', event => {
+  const dropdown = element('lol-uikit-framed-dropdown');
+  dropdown.setAttribute('aria-label', '壁纸');
+  dropdown.setAttribute('direction', 'upward');
+  dropdown.addEventListener('selected', event => {
     const index = Number(event.selected.getAttribute('value'));
     if (index !== library.index && library.entries[index]) library.play(index);
   });
   library.rebuild = () => {
     const available = library.entries.length > 0;
-    menu.toggleAttribute('disabled', !available);
+    dropdown.toggleAttribute('disabled', !available);
     const labels = available ? library.entries.map(file => file.name) : ['文件夹里没有可用壁纸'];
-    menu.replaceChildren(...labels.map((text, index) => {
+    dropdown.replaceChildren(...labels.map((text, index) => {
       const item = element('lol-uikit-dropdown-option', text);
       item.slot = 'lol-uikit-dropdown-option';
       item.setAttribute('value', index);
       item.toggleAttribute('selected', index === Math.max(0, library.index));
       return item;
     }));
-    if (menu.isConnected) menu.select(String(Math.max(0, library.index)));
+    if (dropdown.isConnected) dropdown.select(String(Math.max(0, library.index)));
   };
   library.rebuild();
   library.changed = index => {
-    menu.querySelector('[value="-1"]')?.remove();
+    dropdown.querySelector('[value="-1"]')?.remove();
     if (index >= 0) {
       note.textContent = '';
-      if (menu.isConnected) menu.select(String(index));
+      if (dropdown.isConnected) dropdown.select(String(index));
       else library.rebuild();
     } else {
       note.textContent = '无法播放，请检查文件格式';
@@ -62,8 +60,8 @@ export default function (id, lcu, library, files) {
       empty.slot = 'lol-uikit-dropdown-option';
       empty.setAttribute('value', '-1');
       empty.setAttribute('selected', '');
-      menu.prepend(empty);
-      if (menu.isConnected) menu.select('-1');
+      dropdown.prepend(empty);
+      if (dropdown.isConnected) dropdown.select('-1');
     }
   };
   const actions = element('div');
@@ -87,7 +85,7 @@ export default function (id, lcu, library, files) {
   choose.onclick = () => reload(files.choose);
   refresh.onclick = () => reload(files.list);
   actions.append(choose, refresh);
-  panel.append(element('h3', '外观'), element('span', '壁纸'), menu, actions, note, element('h3', '房间'));
+  panel.append(element('h3', '外观'), element('span', '壁纸'), dropdown, actions, note, element('h3', '房间'));
   for (const [name, [title, tip]] of Object.entries(options)) {
     const box = element('lol-uikit-flat-checkbox');
     const input = element('input');
@@ -101,7 +99,7 @@ export default function (id, lcu, library, files) {
       if (input.checked) native.add(name);
       else native.delete(name);
       root.toggleAttribute(attr, !input.checked);
-      localStorage.setItem(key, [...native].join(' '));
+      storage.set('native', [...native]).catch(() => { note.textContent = '设置仅在当前页面生效'; });
     };
     const label = element('label', title);
     label.slot = 'label';
@@ -111,43 +109,18 @@ export default function (id, lcu, library, files) {
   }
   function close() {
     panel.remove();
-    button.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
   }
   function outside(e) {
-    if (!panel.contains(e.target) && !button.contains(e.target)) close();
+    if (!panel.contains(e.target)) close();
   }
-  button.onclick = e => {
-    e.stopPropagation();
-    if (panel.isConnected || document.querySelector(blocked)) return close();
+  menu.panel('外观', () => {
+    if (document.querySelector(blocked)) return;
     document.querySelector('.rcp-fe-viewport-sidebar')?.append(panel);
-    if (library.index >= 0) menu.select(String(library.index));
-    button.setAttribute('aria-expanded', 'true');
+    if (library.index >= 0) dropdown.select(String(library.index));
     document.addEventListener('pointerdown', outside, true);
-  };
-  // A client update can recreate the roster. Only inspect newly added subtrees.
-  const host = '.lol-social-lower-pane-container';
-  function watchSidebar(sidebar) {
-    sidebar.querySelector(host)?.append(button);
-    new MutationObserver(records => {
-      if (sidebar.contains(button)) return;
-      if (panel.isConnected) close();
-      for (const { addedNodes } of records) for (const node of addedNodes) {
-        if (node.nodeType !== 1) continue;
-        const target = node.matches(host) ? node : node.querySelector(host);
-        if (target && sidebar.contains(target)) return target.append(button);
-      }
-    }).observe(sidebar, { childList: true, subtree: true });
-  }
-  const sidebar = document.querySelector('.rcp-fe-viewport-sidebar');
-  if (sidebar) watchSidebar(sidebar);
-  else {
-    const wait = new MutationObserver(() => {
-      const target = document.querySelector('.rcp-fe-viewport-sidebar');
-      if (target) { wait.disconnect(); watchSidebar(target); }
-    });
-    wait.observe(document.body, { childList: true, subtree: true });
-  }
+    return close;
+  });
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && panel.isConnected) return close();
     if (e.code !== 'KeyW' || !e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.repeat ||

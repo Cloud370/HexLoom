@@ -204,8 +204,78 @@
     return Object.freeze({ list, choose });
   }
 
+  // One small installation-settings document per project. Load only on first use.
+  function projectStorage(id) {
+    const url = '/data-store/v1/install-settings/hexloom-' + encodeURIComponent(id);
+    let data, tail = Promise.resolve();
+    function access(key, run) {
+      const result = tail.then(async () => {
+        if (typeof key !== 'string' || !key) throw TypeError('Expected a nonempty settings key');
+        if (!data) {
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) throw Error('Cannot read settings: ' + res.status);
+          const saved = res.status === 204 ? {} : await res.json();
+          if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('Invalid settings');
+          data = saved;
+        }
+        return run();
+      });
+      // A failed operation rejects its caller without blocking later operations.
+      tail = result.catch(() => {});
+      return result;
+    }
+    function get(key, fallback) {
+      return access(key, () => Object.hasOwn(data, key) ? structuredClone(data[key]) : fallback);
+    }
+    async function set(key, value) {
+      const json = JSON.stringify(value);
+      if (json === undefined) throw TypeError('Expected a JSON value');
+      return access(key, async () => {
+        const next = { ...data, [key]: JSON.parse(json) };
+        const res = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
+        });
+        if (!res.ok) throw Error('Cannot save settings: ' + res.status);
+        data = next;
+      });
+    }
+    return Object.freeze({ get, set });
+  }
+
+  const menuItems = new Map();
+  let refreshMenu;
+  function projectMenu(id, items = menuItems) {
+    function register(kind, label, run, checked) {
+      if (typeof label !== 'string' || !label.trim() || typeof run !== 'function') {
+        throw TypeError('Expected a menu label and a function');
+      }
+      const item = { kind, label: label.trim(), run, checked };
+      items.set(id, item);
+      refreshMenu?.();
+      return () => {
+        if (items.get(id) !== item) return;
+        items.delete(id);
+        refreshMenu?.();
+      };
+    }
+    const panel = (label, open) => register('panel', label, open);
+    return Object.freeze(Object.assign(panel, {
+      panel,
+      action: (label, run) => register('action', label, run),
+      toggle(label, checked, onChange) {
+        if (typeof checked !== 'boolean' && typeof checked !== 'function') {
+          throw TypeError('Expected a boolean or a function returning a boolean');
+        }
+        return register('toggle', label, onChange, checked);
+      },
+    }));
+  }
+
   async function startProject({ id, preload, main }) {
-    const context = Object.freeze({ id, lcu: await busReady, hook: hook.bind(null, id), files: projectFiles(id) });
+    const context = Object.freeze({
+      id, lcu: await busReady, hook: hook.bind(null, id),
+      files: projectFiles(id), storage: projectStorage(id), menu: projectMenu(id),
+    });
     if (preload && !(await runEntry(preload, context))) return;
     if (main) {
       await domReady;
@@ -221,6 +291,21 @@
       projects.get(id)[file === 'preload.js' ? 'preload' : 'main'] = entry;
     }
     for (const project of projects.values()) void startProject(project);
+  }
+
+  // Navigation owns the client's celebration queue. Never block its initialization.
+  async function startUi({ hotkeys = true, js = [] }) {
+    const lcu = await busReady;
+    if (!lcu?.rcp) return;
+    await lcu.rcp.whenReady('rcp-fe-lol-navigation');
+    const storage = projectStorage('__hexloom');
+    import('https://plugins/__hexloom/panel.js')
+      .then(({ default: mount }) => mount({ storage, menuItems, projectMenu, hotkeys, js }))
+      .then(refresh => { refreshMenu = refresh; })
+      .catch(error => console.warn('[HexLoom] Panel unavailable', error));
+    if (await storage.get('welcomed', false)) return;
+    const { default: welcome } = await import('https://plugins/__hexloom/welcome.js');
+    welcome({ lcu, storage });
   }
 
   async function syncManifest(force = false) {
@@ -246,6 +331,7 @@
       if (!initialJsTriggered) {
         initialJsTriggered = true;
         startProjects(manifest.js || []);
+        domReady.then(() => startUi(manifest)).catch(error => console.warn('[HexLoom] Welcome skipped', error));
       }
       if (css.length && !ensureHead()) {
         await new Promise(resolve => {

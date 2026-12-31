@@ -8,11 +8,19 @@
 <img src="assets/hero.png" width="100%" alt="HexLoom 启动器与使用动态壁纸的英雄联盟大厅" />
 
 <details>
-<summary><strong>查看界面细节</strong> · 外观菜单、自动接受和启动器</summary>
+<summary><strong>查看界面细节</strong> · 快捷面板、外观、自动接受和启动器</summary>
+
+#### 客户端快捷面板
+
+点击好友栏底部的 HexLoom 图标，首排就能打开插件目录或重启 UX。下方的「自动接受」和「外观」由示例插件提供。
+
+<p align="center">
+  <img src="assets/quick-panel.png" alt="快捷面板的常用操作、自动接受开关和外观入口" />
+</p>
 
 #### [外观菜单](recipes/wallpaper/README.md)
 
-从好友栏底部打开「外观」，选择本地壁纸文件夹，按需显示头像框、旗帜、聊天和邀请面板。
+在快捷面板中点「外观」，选择本地壁纸文件夹，按需显示头像框、旗帜、聊天和邀请面板。
 
 <p align="center">
   <img src="assets/appearance.png" alt="外观菜单中的壁纸选择、房间开关和旗帜说明" />
@@ -38,7 +46,7 @@
 
 ## 为什么用 HexLoom
 
-- **不到 1 MB 单文件**：无需安装 Node.js、Electron 或 WebView2；不写注册表，不碰对局游戏文件，随时一键彻底卸载。
+- **单文件启动器**：无需安装 Node.js、Electron 或 WebView2；不写注册表，不碰对局游戏文件，随时一键彻底卸载。
 - **一句话让 AI 帮你改客户端**：一键复制提示词给 Codex / DSH / OpenCode，AI 可直接查看运行中的大厅界面与接口，帮你写主题、设动态壁纸或做小功能。
 - **写插件就像写普通网页**：纯 CSS 改完秒级热生效，JS 支持标准 ES Module；内置共享 LCU 事件总线与本地视频动态壁纸（进游戏自动暂停，不影响帧率）。
 - **国服 WeGame / 外服全支持**：自动识别客户端目录，自带 F12 调试窗口、安全模式（按住 `Shift` 启动）和一键重启客户端界面（不掉登录）。
@@ -58,14 +66,30 @@
 
 1. 从 [Releases](https://github.com/Cloud370/HexLoom/releases) 下载 **`hexloom.exe`** 并双击打开。
 2. 点击 **安装到英雄联盟**，然后启动（或重启一次）英雄联盟客户端。
-3. 想让 AI 帮你定制界面？保持 **允许 AI 连接客户端** 开启，点击 **复制 AI 提示词** 粘贴给你的 AI 工具，直接说出想法：
+3. 点击 **复制 AI 提示词**，粘贴到 AI 工具，在末尾补充需求。提示词只写一次 HexLoom 根目录，外部插件目录保留完整路径。需要实时调试时，开启 **允许 AI 连接客户端**。
    - “把大厅改成干净的极简暗色主题，隐藏多余推广卡片”
    - “把 `D:\wallpapers\bg.mp4` 设为大厅动态壁纸，进游戏自动暂停”
    - “在大厅左下角加一个小标签，实时显示当前大厅/选人阶段”
 
+首次成功加载后，HexLoom 会在空闲大厅或房间显示一次带 Logo 的欢迎通知。匹配、选人和对局中会推迟显示。记录由同一客户端安装下的账号共享，刷新、重启或升级不会重复弹出。安全模式下不显示。
+
 HexLoom 优先识别正在运行的大厅。客户端未运行时，优先选择游戏本体和客户端齐全的目录，再依次参考上次选择、腾讯或 Riot 的安装记录和常用路径。多份安装无法区分时，点击「选择文件夹」指定游戏根目录、`Game` 或 `LeagueClient`，也可以启动大厅后切回 HexLoom。手动选定的目录在本次使用期间优先。
 
 「常用」保留复制 AI 提示词、打开插件目录和重启 UX。点击这一栏右侧的「打开数据目录」，可以找到 `skills/hexloom/`、`hexloom.conf` 和 `hexloom.log`。
+
+点击好友栏底部版本号旁的 HexLoom 图标打开快捷面板。首排是「插件目录」和「重启 UX」，第二排是「数据目录」和「复制 AI 提示词」。重启会让客户端窗口短暂消失，面板只在空闲或房间阶段执行重启。插件操作、开关和面板入口都在下方，只有插件列表会滚动。取消勾选「显示入口」可隐藏图标。按 `Alt + H` 或右键点击版本号重新打开，关闭 `hotkeys` 后仍可使用右键。
+
+### 导入与管理插件
+
+单个脚本直接放在 `plugins/hello.js` 就能加载，按 `Ctrl + Shift + R` 刷新即可。无需目录、文件头或配置清单。拖入单个 JS 也会保留单文件形式。
+
+把 JS、MJS、CSS、插件文件夹或 ZIP 拖到 **HexLoom 启动器窗口**。核对预览里的插件名后确认导入。新插件默认关闭，重名项会标出并跳过。仅启用可信来源的插件。
+
+在客户端打开 **HexLoom → 插件管理**，勾选要加载的插件，点「完成」返回。这里也能管理没有快捷操作的插件。比如「自动接受」的日常开关只控制是否接收对局，管理页的开关控制整个插件。纯 CSS 自动更新，改动多个 JS 插件后只需点一次「刷新客户端」。
+
+每批最多 2,048 项、解压后合计 128 MiB，目录深度最多 24 层。ZIP 支持存储和 Deflate，拒绝加密条目、链接和越界路径。大视频建议通过「外观」选择外部目录。
+
+打包单个项目时可直接压缩项目目录，或把入口文件放在 ZIP 根目录（使用压缩包文件名作为项目名）。打包多个项目时，每个项目放一个子目录，也可同时放独立脚本和样式。可选的[文件头注释](skills/hexloom/SKILL.md#plugin-management)用于显示名称、版本和说明。
 
 ### 临时禁用插件
 
@@ -78,7 +102,7 @@ HexLoom 优先识别正在运行的大厅。客户端未运行时，优先选择
 
 把项目放到 `plugins/你的插件名/`，无需清单或优先级设置。CSS 尽早加载。`preload.js` 可选，用于提前注册 RCP 钩子，此时 DOM 可能还不存在。`index.js` 等待 DOM 就绪和本目录的预加载成功。不同目录独立启动，预加载失败或超时只跳过本目录的后续入口。根目录的单文件插件仍可用。
 
-两个 JS 入口的默认导出共享 `{ id, lcu, hook, files }`。用目录名 `id` 区分 DOM 标记和 Shadow CSS。优先用 `lcu.rcp` 和事件订阅。需要拦截同一个方法时，用 `hook(target, method, handler)` 串接，按插件 ID 排序，返回值可单独解除该钩子。调用 `next(...args)` 交给下一个处理器，省略它会截断调用。见 [插件指南](skills/hexloom/SKILL.md)。
+两个 JS 入口的默认导出共享 `{ id, lcu, hook, files, storage, menu }`。用目录名 `id` 区分 DOM 标记和 Shadow CSS。优先用 `lcu.rcp` 和事件订阅。需要拦截同一个方法时，用 `hook(target, method, handler)` 串接，按插件 ID 排序，返回值可单独解除该钩子。调用 `next(...args)` 交给下一个处理器，省略它会截断调用。见 [插件指南](skills/hexloom/SKILL.md)。
 
 插件共用页面和权限。直接修改全局属性、宽泛的 CSS 选择器或多个插件同时接管同一界面仍可能冲突。早加载不保证早于首帧或特定客户端模块。安全模式会跳过所有用户插件。
 
@@ -87,19 +111,37 @@ HexLoom 优先识别正在运行的大厅。客户端未运行时，优先选择
 | 需要的能力 | 用法 |
 |---|---|
 | 样式与资源 | 目录中的 `theme.css`、`style.css` 或 `index.css` 自动加载。随插件分发的静态资源用 `new URL('./bg.jpg', import.meta.url).href`。 |
+| URL 模块 | 用原生 `import` 引入 HTTPS 依赖，或用一行本地入口[加载远程插件](#通过-url-加载插件)。 |
 | 原生界面 | 直接创建客户端提供的自定义元素。下拉框、按钮、勾选框与悬停说明见[原生组件用法](recipes/wallpaper/README.md#原生组件用法)。 |
 | 生命周期与事件 | `lcu.rcp` 监听模块初始化，`lcu.onGameflowPhase` 和 `lcu.onEvent` 订阅状态变化。卸载时调用订阅返回的函数。 |
 | 组件内部样式与背景 | `lcu.shadowCss.set/remove` 管理 Shadow DOM 样式，`lcu.wallpaper.set/clear` 使用共享背景层。 |
+| 快捷面板 | 每个插件任选一种入口。`menu.action(名称, 操作)`、`menu.toggle(名称, 当前值, 处理函数)` 或 `menu.panel(名称, 打开函数)`。见[菜单示例](skills/hexloom/SKILL.md#optional-menu-entry)。 |
+| 插件设置 | `await storage.get('enabled', false)` 读取开关，`await storage.set('enabled', true)` 保存。按插件 ID 区分，重启 UX 后仍保留。同一客户端安装下的账号共享设置。 |
 | 用户文件 | `await files.list()` 返回按文件名排序的 `{ name, url }` 数组。用户点击按钮时调用 `await files.choose()`，选定后返回新列表，取消返回 `null`。 |
+
+两个入口共用一份设置，首次读写时才访问客户端安装设置。键为非空字符串，值为小型 JSON 数据。只有键不存在时才返回默认值，读写失败会拒绝 Promise。改名后使用新的插件 ID。已有插件需主动迁移旧键，参见[自动接受示例](recipes/auto-accept/index.js)。请勿保存敏感信息。
 
 默认读取 `plugins/<目录名>/files/` 的第一层普通文件。文件类型由插件筛选，文本用 `fetch(url)` 读取，音视频支持 Range 分段请求。不会递归读取子目录或跟随文件符号链接，忽略以 `.` 或 `_` 开头的名字。按需读取，无后台扫描。目录读取失败时应保留当前内容。
 
 Windows 选择器记住每个插件最近选择的本地固定磁盘目录。配置保存在 `%LOCALAPPDATA%\HexLoom\hexloom.conf` 的 `files_dir.<目录名>`。删除该行并重启 UX 可恢复默认目录。接口只读，不会改动用户文件。插件共享同一客户端环境，**请选择专用目录，避免包含隐私资料**。
 
+### 通过 URL 加载插件
+
+把以下一行放在 `plugins/demo/index.js` 中，将示意地址替换为可信的版本化模块地址，再按 `Ctrl + Shift + R`。
+
+```js
+export { default } from 'https://cdn.example.org/demo/v1/index.js';
+```
+
+远程模块默认导出的函数会收到本地 `demo` 的插件上下文，设置和文件目录仍按 `demo` 区分。模块里的相对导入以它自己的 URL 为基准。需要自动加载的 CSS 仍放在本地目录。
+
+只用外部依赖时，可在自己的入口里写 `import { format } from 'https://cdn.example.org/demo/v1/format.js'`，或在用到时 `await import(url)`。整个依赖链都要提供浏览器可用的 ES 模块、正确的 JavaScript MIME 类型和允许跨域读取的响应头。远程代码与本地插件权限相同。建议固定版本，启动必需的依赖随插件分发，避免等待网络。
+
 ## 示例插件（Recipes）
 
-示例可独立使用。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
+示例可独立使用。要在快捷面板里使用自动接受和壁纸，请先安装支持 `storage` 和 `menu` 的 HexLoom 并重启 UX。将所需目录原样复制到 `%LOCALAPPDATA%\HexLoom\plugins\`，按 `Ctrl + Shift + R` 加载。
 
+- [刷新样式](recipes/reload-css.js) 是一个独立 JS，直接放在插件根目录。使用 `menu.action` 添加一个快捷操作。
 - [快速启动（实验性）](recipes/quick-start/README.md) 用 `preload.js` 提前准备首屏。空闲时直达模式选择，有房间就回房间，点击主页才加载活动。
 - [自动接受](recipes/auto-accept/README.md) 用 `index.js` 在房间里添加原生复选框。首次默认关闭，之后记住上次选择。勾选后找到对局会等待 4 秒，期间仍可手动拒绝。
 - [透明动态壁纸](recipes/wallpaper/README.md) 在加载时显示本地图片或视频，让顶栏和好友栏透出背景。放入文件后刷新即可。
@@ -108,6 +150,7 @@ Windows 选择器记住每个插件最近选择的本地固定磁盘目录。配
 
 | 操作 | 效果 |
 |---|---|
+| `Alt + H` | 打开或收起 HexLoom 面板 |
 | `F12` / `Ctrl + Shift + I` | 打开独立 DevTools 调试窗口 |
 | `Ctrl + Shift + R` | 刷新大厅页面 |
 | 启动客户端时按住 `Shift` | **安全模式**（跳过所有插件） |
@@ -132,7 +175,7 @@ hexloom.exe licenses         # 查看第三方开源许可证声明
 
 ```ini
 cdp_port = 9222          # 本地调试端口，设为 0 关闭
-hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R
+hotkeys = true           # F12 / Ctrl+Shift+I / Ctrl+Shift+R / Alt+H
 auto_devtools = false    # 启动客户端时自动打开 F12
 optimized_client = true  # 减少后台降频，化简 CEF 本地缓存绝对路径中的 ..，避免存储初始化重试
 super_potato = false     # 关闭界面动画

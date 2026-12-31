@@ -42,6 +42,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HWND_MESSAGE, SW_SHOWNORMAL,
 };
 
+pub mod plugins;
+
 const DRIVE_FIXED: u32 = 3;
 
 /// Display a folder chooser on a COM STA thread.
@@ -466,45 +468,42 @@ pub fn sync_embedded_skill(skill_dir: &Path, plugins_dir: &Path) -> Result<(), S
 
 /// Build an onboarding prompt for AI coding agents, reloading the latest `cdp_port` from disk.
 pub fn build_ai_prompt(cfg: &UserConfig) -> Result<String, String> {
-    let (plugins, _, _, skill) = ensure_data_layout()?;
-    let fresh_port = load_config().cdp_port;
-    let cdp_note = if fresh_port > 0 {
-        format!("http://127.0.0.1:{fresh_port}/json")
-    } else {
-        "disabled (enable CDP in HexLoom first if you want live DOM inspection)".into()
-    };
+    let (plugins, _, _, _) = ensure_data_layout()?;
+    let port = load_config().cdp_port;
+    Ok(format_ai_prompt(&data_dir(), &plugins, port, cfg.lang_zh))
+}
 
-    Ok(if cfg.lang_zh {
+fn format_ai_prompt(root: &Path, plugins: &Path, port: u16, zh: bool) -> String {
+    let plugins = match plugins.strip_prefix(root) {
+        Ok(path) if path.as_os_str().is_empty() => Path::new("."),
+        Ok(path) => path,
+        Err(_) => plugins,
+    };
+    let cdp = match port {
+        0 if zh => "已关闭".into(),
+        0 => "disabled".into(),
+        _ => format!("http://127.0.0.1:{port}/json"),
+    };
+    let (root, plugins) = (root.display(), plugins.display());
+    if zh {
         format!(
-            "我正在使用 HexLoom 定制英雄联盟客户端界面/功能。\n\
-             请先阅读 HexLoom Skill 规范和 LCU 地图，再动手帮我开发：\n\
-             - Skill 指南: {}\\SKILL.md\n\
-             - LCU 结构地图: {}\\references\\LCU_MAP.md\n\
-             - 插件目录（CSS 自动热重载，JS 按 ESM 加载）: {}\n\
-             - 实时 CDP 调试端口: {}（可用 {}\\scripts\\cdp.py 看 DOM/截图，用 dump_lcu_help.py --search / --describe 直接查运行中客户端的实时 LCU API 规范与数据结构）\n\n\
-             我想要实现的效果是：",
-            skill.display(),
-            skill.display(),
-            plugins.display(),
-            cdp_note,
-            skill.display()
+            "请用 HexLoom 定制英雄联盟客户端。\n\
+             根目录：{root}\n\
+             先读 skills\\hexloom 下的 SKILL.md 和 references\\LCU_MAP.md。\n\
+             插件目录：{plugins}\n\
+             CDP：{cdp}\n\n\
+             需求："
         )
     } else {
         format!(
-            "I am customizing my League of Legends Client with HexLoom.\n\
-             Please read the bundled HexLoom Agent Skill and LCU map first:\n\
-             - Skill Guide: {}\\SKILL.md\n\
-             - LCU Map: {}\\references\\LCU_MAP.md\n\
-             - Plugins Folder (CSS hot-reloads in ~1s, JS loads as ES Modules): {}\n\
-             - Live CDP Bridge: {} (use {}\\scripts\\cdp.py for DOM/screenshots, dump_lcu_help.py --search / --describe to query live LCU REST routes & schemas directly from the running client)\n\n\
-             Here is what I want to build:",
-            skill.display(),
-            skill.display(),
-            plugins.display(),
-            cdp_note,
-            skill.display()
+            "Customize the League of Legends client with HexLoom.\n\
+             Root: {root}\n\
+             First read SKILL.md and references\\LCU_MAP.md in skills\\hexloom.\n\
+             Plugins: {plugins}\n\
+             CDP: {cdp}\n\n\
+             Request: "
         )
-    })
+    }
 }
 
 pub fn copy_text_to_clipboard(owner: HWND, text: &str) -> Result<(), String> {
@@ -1679,6 +1678,27 @@ mod tests {
             format_config_value("league_dir", r"C:\Games#2;LoL\LeagueClient"),
             r#""C:\Games#2;LoL\LeagueClient""#
         );
+    }
+
+    #[test]
+    fn prompt_uses_one_root_and_the_configured_port() {
+        let root = Path::new(r"C:\User Data\HexLoom");
+        let prompt = format_ai_prompt(root, &root.join("plugins"), 9333, true);
+        assert_eq!(prompt.matches(root.to_str().unwrap()).count(), 1);
+        assert!(prompt.contains(r"skills\hexloom 下的 SKILL.md 和 references\LCU_MAP.md"));
+        assert!(prompt.ends_with("插件目录：plugins\nCDP：http://127.0.0.1:9333/json\n\n需求："));
+    }
+
+    #[test]
+    fn prompt_preserves_external_paths_and_disabled_cdp() {
+        let root = Path::new(r"C:\HexLoom");
+        let external = Path::new(r"D:\自定义 插件");
+        let prompt = format_ai_prompt(root, external, 0, false);
+        assert!(prompt.contains(r"Plugins: D:\自定义 插件"));
+        assert!(prompt.contains("CDP: disabled"));
+        assert!(!prompt.contains("127.0.0.1"));
+        let prompt = format_ai_prompt(root, root, 0, true);
+        assert!(prompt.contains("插件目录：.\nCDP：已关闭"));
     }
 
     fn test_client(path: &Path, running: bool) -> DetectedClient {
