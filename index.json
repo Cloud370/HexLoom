@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "auto-accept",
+      "name": "自动接受",
+      "description": "在房间里设置找到对局后的自动接受。",
+      "version": "1.0.0",
+      "author": "Cloud370",
+      "file": "packages/auto-accept/1.0.0.zip",
+      "sha256": "409f88c439ff7e4faed7ee836a809931225339c20a11d98e5d17c55694adf847"
+    },
+    {
+      "id": "quick-start",
+      "name": "快速启动",
+      "description": "空闲时打开模式选择，有房间时保留房间。",
+      "version": "1.0.0",
+      "author": "Cloud370",
+      "file": "packages/quick-start/1.0.0.zip",
+      "sha256": "a41b188395ebf9e559997c7564d1f11f64a2b55fb1d74f474036f90fc5273704"
+    },
+    {
+      "id": "reload-css.js",
+      "name": "刷新样式",
+      "description": "立即检查本地 CSS 的更改。",
+      "version": "1.0.0",
+      "author": "Cloud370",
+      "file": "packages/reload-css.js/1.0.0.zip",
+      "sha256": "84e4de36820f78151544912219c113ae8cc5e0d700db595d83755af44470f5ab"
+    },
+    {
+      "id": "wallpaper",
+      "name": "动态壁纸",
+      "description": "在「外观」中切换背景和房间装饰。",
+      "version": "1.0.0",
+      "author": "Cloud370",
+      "file": "packages/wallpaper/1.0.0.zip",
+      "sha256": "5f63f13432f1dea07622d47f50c1e3914942458de640701b08fc45cbbf0f45a7"
+    }
+  ]
+}
