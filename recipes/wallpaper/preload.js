@@ -4,9 +4,9 @@ export default async function ({ id, lcu, files }) {
   const key = 'hexloom.' + id + '.file';
   const library = {
     entries: [], index: -1, play, refresh,
-    step(n) {
+    next() {
       const count = library.entries.length;
-      if (count > 1) play((library.index + n + count) % count, n);
+      if (count > 1) play((library.index + 1) % count);
     },
   };
   async function refresh(source = files.list()) {
@@ -19,7 +19,7 @@ export default async function ({ id, lcu, files }) {
     if (library.index === -1) return lcu.wallpaper.clear();
     play(library.index);
   }
-  function play(index, step = 1, remaining = library.entries.length) {
+  function play(index, remaining = library.entries.length) {
     const { name, url } = library.entries[index];
     library.index = index;
     lcu.wallpaper.set({ url, pauseInGame: true });
@@ -37,7 +37,7 @@ export default async function ({ id, lcu, files }) {
         library.index = -1;
         lcu.wallpaper.clear();
         library.changed?.(-1);
-      } else play((index + step + library.entries.length) % library.entries.length, step, remaining - 1);
+      } else play((index + 1) % library.entries.length, remaining - 1);
     }, { once: true });
   }
   const loaded = files.list().catch(() => []);

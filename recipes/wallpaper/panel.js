@@ -1,22 +1,16 @@
 // The native sidebar owns the trigger, so it leaves with the sidebar.
 export default function (id, lcu, library, files) {
-  const options = { frame: '房间头像框', banner: '房间旗帜', progress: '活动进度', chat: '原版聊天框' };
+  const options = {
+    frame: ['房间头像框', '显示所有成员的头像框。'],
+    banner: ['房间旗帜', '显示所有成员头像背后的旗帜。'],
+    slots: ['空位加号', '点击空位上的加号邀请好友。'],
+    chat: ['房间聊天', '显示左下角的消息和输入框。'],
+    progress: ['邀请与活动', '显示右下角的邀请列表和活动进度。'],
+  };
   const key = 'hexloom.' + id + '.native';
   const native = new Set((localStorage.getItem(key) || '').split(' ').filter(Boolean));
   const root = document.documentElement;
-  const inputs = new Map();
   const blocked = '.modal:not(:empty), .dialog-alert, dialog[open], [aria-modal="true"], .ready-check-root-element';
-  function apply() {
-    for (const name of Object.keys(options)) {
-      root.toggleAttribute('data-hl-wallpaper-' + name, !native.has(name));
-      inputs.get(name).checked = native.has(name);
-    }
-  }
-  function toggle(name) {
-    if (!native.delete(name)) native.add(name);
-    apply();
-    localStorage.setItem(key, [...native].join(' '));
-  }
   function element(tag, text) {
     const node = document.createElement(tag);
     node.dataset.hl = id;
@@ -32,7 +26,6 @@ export default function (id, lcu, library, files) {
   }
   const button = element('lol-uikit-flat-button-secondary', '外观');
   button.setAttribute('aria-expanded', 'false');
-  hint(button, '选择动态壁纸，调整房间的显示内容。');
   const panel = element('section');
   panel.setAttribute('aria-label', '外观');
   // Same elements, option slots and "selected" event as Settings > Window Size.
@@ -76,8 +69,8 @@ export default function (id, lcu, library, files) {
   const actions = element('div');
   const choose = element('lol-uikit-flat-button-secondary', '选择文件夹');
   const refresh = element('lol-uikit-flat-button-secondary', '刷新');
-  hint(choose, '选择专用文件夹。HexLoom 会记住目录，其他插件也能读取其中的文件。');
-  hint(refresh, '重新读取当前文件夹。添加或删除壁纸后，无需重启客户端。');
+  hint(choose, '请选择壁纸专用文件夹，其他插件也能读取其中的文件。');
+  hint(refresh, '添加或删除壁纸后，点击刷新列表。');
   const note = element('small');
   async function reload(source) {
     if (choose.hasAttribute('disabled')) return;
@@ -95,27 +88,27 @@ export default function (id, lcu, library, files) {
   refresh.onclick = () => reload(files.list);
   actions.append(choose, refresh);
   panel.append(element('h3', '外观'), element('span', '壁纸'), menu, actions, note, element('h3', '房间'));
-  const tips = {
-    frame: '显示房间里玩家的头像框。右上角个人头像和等级圈保持不变。',
-    banner: '显示房间内玩家头像背后的旗帜。隐藏时仍能看到队友和准备状态。',
-    progress: '显示房间右下角的活动进度。收起后仍可邀请玩家。',
-    chat: '恢复聊天区的原生渐变背景。关闭后仍可查看消息和输入文字。',
-  };
-  for (const [name, title] of Object.entries(options)) {
+  for (const [name, [title, tip]] of Object.entries(options)) {
     const box = element('lol-uikit-flat-checkbox');
     const input = element('input');
     input.type = 'checkbox';
     input.slot = 'input';
     input.ariaLabel = title;
-    input.onchange = () => toggle(name);
-    inputs.set(name, input);
+    const attr = 'data-hl-wallpaper-' + name;
+    input.checked = native.has(name);
+    root.toggleAttribute(attr, !input.checked);
+    input.onchange = () => {
+      if (input.checked) native.add(name);
+      else native.delete(name);
+      root.toggleAttribute(attr, !input.checked);
+      localStorage.setItem(key, [...native].join(' '));
+    };
     const label = element('label', title);
     label.slot = 'label';
     box.append(input, label);
-    hint(box, tips[name]);
+    hint(box, tip);
     panel.append(box);
   }
-  apply();
   function close() {
     panel.remove();
     button.setAttribute('aria-expanded', 'false');
@@ -157,13 +150,11 @@ export default function (id, lcu, library, files) {
   }
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && panel.isConnected) return close();
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat ||
+    if (e.code !== 'KeyW' || !e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.repeat ||
         e.target.closest?.('input:not(:disabled),textarea:not(:disabled),[contenteditable=true]') ||
         document.querySelector(blocked)) return;
-    if (e.code === 'KeyW') library.step(e.shiftKey ? -1 : 1);
-    else if (!e.shiftKey && /^Digit[1-4]$/.test(e.code)) toggle(Object.keys(options)[Number(e.code.at(-1)) - 1]);
-    else return;
     e.preventDefault();
+    library.next();
   });
 
   // CSS variables pass through the client's shadow hosts, also after remounts.
@@ -174,7 +165,6 @@ export default function (id, lcu, library, files) {
     :host(lol-regalia-crest-v2-element) :is(.lol-regalia-themed-level-ring, .regalia-crystal-element-container) {
       visibility: var(--hl-wallpaper-frame, visible);
     }
-    :host(lol-parties-game-info-panel) .parties-game-invites-hide { overflow: hidden; }
     :host(lol-parties-status-card) .parties-status-card.open {
       background-color: var(--hl-wallpaper-open, rgb(20,60,20));
     }

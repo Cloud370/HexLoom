@@ -47,50 +47,29 @@
   z-index: 9998 !important;
 }
 
-/* Alt+1 and Alt+2 only affect decorations, never the player or voice indicators. */
-:root[data-hl-wallpaper-frame] .lobby-banner {
+/* Every member, including players who join later, inherits the same decorations. */
+:root[data-hl-wallpaper-frame] .party-members-container {
   --hl-wallpaper-frame: hidden;
 }
-:root[data-hl-wallpaper-banner] .lobby-banner {
+:root[data-hl-wallpaper-banner] .party-members-container {
   --hl-wallpaper-banner: hidden;
 }
 :root[data-hl-wallpaper-banner] .lobby-banner .achievement-token-container.empty {
   visibility: hidden;
 }
 
-/* Alt+3: only collapse the progression tab, never pending invitations. */
-:root[data-hl-wallpaper-progress] .v2-parties-invite-info-panel:has(.v2-parties-invite-panel-game-mode-progression) {
-  height: auto !important;
-  min-height: 0;
-  background: transparent;
-}
-:root[data-hl-wallpaper-progress] .v2-parties-invite-info-panel:has(.v2-parties-invite-panel-game-mode-progression)
-  :is(.parties-invite-info-panel-body, .split-panel-header-title:first-child, .split-panel-arrow) {
+/* Leave the slot in the layout so the other players stay in place. */
+:root[data-hl-wallpaper-slots] .party-members-container .v2-banner-placeholder > .invite-button-container {
   display: none;
 }
 
-:root[data-hl-wallpaper-progress] .v2-parties-invite-info-panel:has(.v2-parties-invite-panel-game-mode-progression) .split-panel-header {
-  width: 136px;
-  height: 32px;
-  margin-left: auto;
-  border: 1px solid #695535;
-  background: rgba(1, 10, 19, .64);
-  align-items: center;
-}
-:root[data-hl-wallpaper-progress] .v2-parties-invite-info-panel:has(.v2-parties-invite-panel-game-mode-progression) .split-panel-header::after {
+/* Leave the central controls, warnings and social sidebar alone. */
+:root[data-hl-wallpaper-chat] .v2-footer-component .chat-container,
+:root[data-hl-wallpaper-progress] .v2-footer-component .invite-info-panel-container {
   display: none;
 }
-
-/* Alt+4: keep the real input, connection state and message history intact. */
-:root[data-hl-wallpaper-chat] .v2-footer-component .chat-box {
-  background: none !important;
-}
-:root[data-hl-wallpaper-chat] .v2-footer-component .chat-room-input {
-  background: rgba(1, 10, 19, .64) !important;
-  border-radius: 0;
-}
-:root[data-hl-wallpaper-chat] .v2-footer-component .chat-input::placeholder {
-  color: #b0aba1;
+:root:has(link[data-hl="wallpaper/theme.css"]) .v2-footer-component .chat-input:disabled::placeholder {
+  opacity: 0;
 }
 
 /* A normal flex row above the social toolbar. No overlay on the version or roster. */

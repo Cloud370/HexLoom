@@ -434,7 +434,7 @@ test('wallpaper filters non-media, preserves playback on cancel, and ignores sta
   assert.equal(first.url, 'a.mp4');
   await library.refresh(Promise.resolve(null));
   assert.equal(player, first);
-  library.step(1);
+  library.next();
   first.dispatchEvent(new Event('error'));
   player.dispatchEvent(new Event('playing'));
   assert.equal(player.url, 'b.WEBM');
