@@ -99,8 +99,8 @@ fn build_plugins_agents_md(skill_dir: &Path, plugins_dir: &Path) -> String {
          - Live CDP & LCU API spec scripts: `{cdp_py}` and `{dump_py}`\n\n\
          Quick rules:\n\
          - You can query live LCU REST routes and request/response schemas directly from the running client via `dump_lcu_help.py --search` / `--describe`.\n\
-         - CSS files (`*.css`, `*/theme.css`, `*/style.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
-         - JS files (`*.js`, `*/index.js`) run as standard ES Modules; after editing JS, run `cdp.py reload` (or `Ctrl+Shift+R`)—no UX restart needed.\n\
+         - CSS files (`*.css`, `*/theme.css`, `*/style.css`, `*/index.css`) hot-reload automatically (~1s polling while lobby is visible).\n\
+         - Use one folder per plugin. Optional `preload.js` runs early. `index.js` waits for its preload and DOM readiness. Use `{{ id, lcu, hook }}` from the default initializer. Reload JS with `cdp.py reload` or `Ctrl+Shift+R`.\n\
          - Prefix folder/file names with `_` to disable without deleting (reload UI after disabling JS).\n"
     )
 }

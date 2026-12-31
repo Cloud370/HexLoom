@@ -3,12 +3,12 @@
 
 import { onGameflowPhase } from 'https://plugins/__hexloom/lcu.js';
 
-export default function () {
-  const existing = document.querySelector('[data-hl="phase-indicator"]');
+export default function ({ id = 'phase-indicator' } = {}) {
+  const existing = document.querySelector(`[data-hl="${CSS.escape(id)}"]`);
   if (existing) existing.remove();
 
   const badge = document.createElement('div');
-  badge.dataset.hl = 'phase-indicator';
+  badge.dataset.hl = id;
   Object.assign(badge.style, {
     position: 'fixed',
     left: '14px',

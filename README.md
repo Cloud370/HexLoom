@@ -44,12 +44,19 @@
 
 > **小提示**：CSS 保存后约 1 秒自动热生效；改完 JS 按 `Ctrl + Shift + R` 页内刷新即可（不必重启客户端）。在插件文件或文件夹名前加 `_` 可临时禁用。
 
-CSS 会尽早加载。普通 JS 在 DOM 就绪后运行。需要提前注册 RCP 钩子时，在插件子目录使用 `preload.js`，此时 DOM 可能还不存在。早期模块独立加载，无法保证早于首帧或某个客户端模块。所有入口权限相同，均受安全模式控制。
+### 每个插件一个目录
+
+把项目放到 `plugins/你的插件名/`，无需清单或优先级设置。CSS 尽早加载。`preload.js` 可选，用于提前注册 RCP 钩子，此时 DOM 可能还不存在。`index.js` 等待 DOM 就绪和本目录的预加载成功。不同目录独立启动，预加载失败或超时只跳过本目录的后续入口。根目录的单文件插件仍可用。
+
+两个 JS 入口的默认导出共享 `{ id, lcu, hook }`。用目录名 `id` 区分 DOM 标记和 Shadow CSS。优先用 `lcu.rcp` 和事件订阅。需要拦截同一个方法时，用 `hook(target, method, handler)` 串接，按插件 ID 排序，返回值可单独解除该钩子。调用 `next(...args)` 交给下一个处理器，省略它会截断调用。见 [插件指南](skills/hexloom/SKILL.md)。
+
+插件共用页面和权限。直接修改全局属性、宽泛的 CSS 选择器或多个插件同时接管同一界面仍可能冲突。早加载不保证早于首帧或特定客户端模块。安全模式会跳过所有用户插件。
 
 ## 示例插件（Recipes）
 
 直接把 [`recipes/`](recipes/) 里的示例放进插件目录（默认 `%LOCALAPPDATA%\HexLoom\plugins\`）即可生效：
 
+- [quiet-start](recipes/quiet-start/preload.js) 延迟加载活动主页，空闲时直达模式选择，已有房间时保留房间。CEF 缓存路径修复由默认开启的 `optimized_client` 提供，无需安装示例。
 - [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css)：极简大厅 CSS 主题示例
 - [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js)：本地视频/图片动态壁纸（进游戏自动暂停）
 - [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js)：纯界面只读的大厅阶段小徽章

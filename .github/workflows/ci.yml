@@ -78,10 +78,12 @@ jobs:
       - name: Verify JS and Python syntax
         shell: pwsh
         run: |
-          foreach ($js in @("crates/core/src/preload.js", "crates/core/src/lcu.js", "recipes/live-wallpaper/index.js", "recipes/phase-indicator/index.js")) {
+          foreach ($js in @("crates/core/src/preload.js", "crates/core/src/lcu.js", "recipes/quiet-start/preload.js", "recipes/live-wallpaper/index.js", "recipes/phase-indicator/index.js")) {
             node --check $js
             if ($LASTEXITCODE -ne 0) { throw "JS syntax check failed: $js" }
           }
+          node --test scripts/plugins.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Plugin lifecycle tests failed" }
           python -m py_compile skills/hexloom/scripts/cdp.py skills/hexloom/scripts/dump_lcu_help.py
           if ($LASTEXITCODE -ne 0) { throw "Python syntax check failed" }
 

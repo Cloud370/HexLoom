@@ -44,12 +44,19 @@ Install HexLoom from https://github.com/Cloud370/HexLoom/releases (verify SHA256
 
 > **Tip**: CSS edits apply automatically in ~1 second. After editing JS files, press `Ctrl + Shift + R` (no need to restart the client). Prefix any plugin file or folder with `_` to disable it.
 
-CSS loads as early as possible. Regular JS waits for DOM readiness. For early RCP hooks, use `preload.js` in a plugin subdirectory. Early modules load independently and may run before the DOM exists. Timing relative to individual client modules and first paint is best effort. All entries share the same permissions and respect Safe Mode.
+### One directory per plugin
+
+Put a project in `plugins/your-plugin/`. No manifest or priority settings are required. CSS loads early. Optional `preload.js` can register RCP hooks before the DOM exists. The project's `index.js` waits for both DOM readiness and its own preload to succeed. Projects start independently. Failed or timed-out preloads skip only their own next entry. Single-file plugins at the root still work.
+
+Both default exports receive the same `{ id, lcu, hook }`. Scope DOM markers and Shadow CSS with the directory name `id`. Prefer `lcu.rcp` and event subscriptions. For method interception use `hook(target, method, handler)`. Handlers run in plugin ID order and can be removed independently. Call `next(...args)` to continue the chain. Omitting it short-circuits the call. See the [plugin guide](skills/hexloom/SKILL.md).
+
+Plugins share a page and permissions. Global writes, broad CSS rules and competing changes to the same UI can still conflict. Early loading is best effort relative to first paint and client modules. Safe Mode skips all user plugins.
 
 ## Starter Recipes
 
 Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):
 
+- [quiet-start](recipes/quiet-start/preload.js) defers the activity home page, opens mode selection when idle and preserves existing lobbies. The CEF cache path fix ships separately under `optimized_client`, enabled by default.
 - [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css) — minimal lobby CSS theme
 - [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js) — local video/image wallpaper (auto-pauses in-game)
 - [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js) — UI-only gameflow phase badge

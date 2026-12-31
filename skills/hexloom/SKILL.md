@@ -36,6 +36,26 @@ plugins/
 - **JS files** (`*.js` / `*.mjs` at root or `preload.js` / `index.js` in a subfolder) run as ES Modules once on initial page load. Adding, editing, or disabling JS takes effect after an **in-page reload** (`Ctrl+Shift+R` or `python scripts/cdp.py reload`)—no UX restart required.
 - **Safe Mode**: Holding `Shift` while League Client UX starts skips all user plugins while keeping F12 and CDP online.
 
+### One project per directory
+
+A directory needs no manifest. Use relative ESM imports for helper modules and `new URL('./asset.png', import.meta.url)` for local assets. Both entry points receive the same frozen context. Its `id` is the directory name (or the full filename for a legacy root file). Separate projects start independently. `index.js` waits for DOM readiness and its own `preload.js` to finish. If preload fails or exceeds 10 seconds, that project's index is skipped. A timeout cannot stop already running JS. Avoid synchronous heavy work, since the renderer is shared.
+
+Prefer `lcu.rcp.preInit/postInit` for lifecycle notifications and the shared bus for events. If a client method must be intercepted, use the context's `hook` instead of overwriting it. For example, to log the next Home invocation once:
+
+```js
+export default function ({ id, lcu, hook }) {
+  lcu.rcp.postInit('rcp-fe-lol-navigation', nav => {
+    const remove = hook(nav, 'showHome', (next, ...args) => {
+      remove();
+      console.info(id, 'Home requested');
+      return next(...args);
+    });
+  });
+}
+```
+
+Each target method has one wrapper. Registered handlers run in ascending ID order, then registration order within a project. `next(...args)` preserves the receiver and forwards once. Omitting it intentionally stops the chain. Remove only your own handler. Use `id` for `data-hl` values and Shadow CSS keys. The shared document is not a sandbox. Avoid direct method replacement and overlapping selectors. A single wallpaper or startup destination needs one owner.
+
 ## 3. Shared Conflict-Free Bus (`https://plugins/__hexloom/lcu.js`)
 
 ```js

@@ -8,7 +8,7 @@
 
   // path -> { activeLink, pendingLink, mtime, pendingMtime, gen }
   const cssNodes = new Map();
-  const loadedJs = new Set();
+  const hooks = new WeakMap();
   let initialJsTriggered = false;
   let manifestSyncInFlight = false;
   let inGamePaused = false;
@@ -147,45 +147,110 @@
     }
   }
 
-  async function loadJsList(entries) {
-    const lcu = await busReady;
-    const TIMED_OUT = Symbol('timeout');
-    for (const { path, mtime } of entries) {
-      if (loadedJs.has(path)) continue;
-      loadedJs.add(path);
-      let timer = null;
-      try {
-        // Bound the complete import + default initializer so top-level await cannot stall other plugins
-        const loadAndInit = (async () => {
-          const mod = await import(encodePluginUrl(path, mtime));
-          if (typeof mod.default === 'function') {
-            await mod.default({ lcu });
-          }
-          return true;
-        })();
-        const timeout = new Promise((resolve) => {
-          timer = setTimeout(() => resolve(TIMED_OUT), JS_INIT_TIMEOUT_MS);
-        });
-        const outcome = await Promise.race([loadAndInit, timeout]);
-        if (outcome === TIMED_OUT) {
-          console.warn(
-            '%c HexLoom ',
-            'background:#78350f;color:#fde68a;font-weight:bold',
-            `JS timed out after ${JS_INIT_TIMEOUT_MS}ms (continuing): ${path}`
-          );
-          // Prevent unhandled rejection if the timed-out module rejects later
-          loadAndInit.catch((err) => {
-            console.error('%c HexLoom ', 'background:#7f1d1d;color:#fecaca;font-weight:bold', `JS failed late: ${path}`, err);
-          });
-        } else {
-          console.info('%c HexLoom ', 'background:#0f172a;color:#a78bfa;font-weight:bold', `JS loaded: ${path}`);
-        }
-      } catch (err) {
-        console.error('%c HexLoom ', 'background:#7f1d1d;color:#fecaca;font-weight:bold', `JS failed: ${path}`, err);
-      } finally {
-        if (timer !== null) clearTimeout(timer);
-      }
+  // One dispatcher per target method. A snapshot lets a one-shot hook remove
+  // itself without changing the rest of the current call.
+  function hook(id, target, key, handler) {
+    if (typeof handler !== 'function' || typeof target?.[key] !== 'function') {
+      throw new TypeError('Expected a method and a hook function');
     }
+    let methods = hooks.get(target);
+    if (!methods) {
+      methods = new Map();
+      hooks.set(target, methods);
+    }
+    let chain = methods.get(key);
+    if (!chain) {
+      const original = target[key];
+      const own = Object.getOwnPropertyDescriptor(target, key);
+      if (own && !own.writable) throw new TypeError('Method is not writable');
+      const steps = [];
+      function dispatch(...args) {
+        const snapshot = steps.slice();
+        const invoke = (i, values) => {
+          if (i === snapshot.length) return Reflect.apply(original, this, values);
+          const step = snapshot[i];
+          let forwarded = false;
+          const next = (...rest) => {
+            if (forwarded) throw new Error('next() already called');
+            forwarded = true;
+            return invoke(i + 1, rest);
+          };
+          const failed = error => {
+            if (forwarded) throw error;
+            console.error('[HexLoom] Hook failed', step.id, key, error);
+            return next(...values);
+          };
+          try {
+            const result = step.handler.call(this, next, ...values);
+            return typeof result?.then === 'function' ? Promise.resolve(result).catch(failed) : result;
+          } catch (error) {
+            return failed(error);
+          }
+        };
+        return invoke(0, args);
+      }
+      Object.defineProperty(target, key, own ? { value: dispatch } :
+        { value: dispatch, writable: true, configurable: true });
+      chain = { steps, dispatch, own };
+      methods.set(key, chain);
+    }
+    if (target[key] !== chain.dispatch) throw new Error('Method replaced outside HexLoom');
+    const step = { id, handler };
+    chain.steps.push(step);
+    chain.steps.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    return () => {
+      const i = chain.steps.indexOf(step);
+      if (i < 0) return;
+      chain.steps.splice(i, 1);
+      if (chain.steps.length) return;
+      methods.delete(key);
+      if (target[key] !== chain.dispatch) return;
+      if (chain.own) Object.defineProperty(target, key, chain.own);
+      else delete target[key];
+    };
+  }
+
+  async function runEntry({ path, mtime }, context) {
+    let timer;
+    let expired = false;
+    try {
+      const mod = import(encodePluginUrl(path, mtime)).then(m => {
+        if (!expired && typeof m.default === 'function') return m.default(context);
+      });
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          reject(new Error('Initialization timed out after ' + JS_INIT_TIMEOUT_MS + 'ms'));
+        }, JS_INIT_TIMEOUT_MS);
+      });
+      await Promise.race([mod, timeout]);
+      console.info('[HexLoom] JS loaded:', path);
+      return true;
+    } catch (error) {
+      console.error('[HexLoom] JS failed:', path, error);
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function startProject({ id, preload, main }) {
+    const context = Object.freeze({ id, lcu: await busReady, hook: hook.bind(null, id) });
+    if (preload && !(await runEntry(preload, context))) return;
+    if (main) {
+      await domReady;
+      await runEntry(main, context);
+    }
+  }
+
+  function startProjects(entries) {
+    const projects = new Map();
+    for (const entry of entries) {
+      const [id, file] = entry.path.split('/');
+      if (!projects.has(id)) projects.set(id, { id });
+      projects.get(id)[file === 'preload.js' ? 'preload' : 'main'] = entry;
+    }
+    for (const project of projects.values()) void startProject(project);
   }
 
   async function syncManifest(force = false) {
@@ -210,15 +275,7 @@
       const css = manifest.css || [];
       if (!initialJsTriggered) {
         initialJsTriggered = true;
-        const js = manifest.js || [];
-        // Start each opt-in module independently. A pending hook must not delay
-        // another plugin's registration or the DOM-ready phase.
-        const regular = [];
-        for (const entry of js) {
-          if (entry.path.endsWith('/preload.js')) void loadJsList([entry]);
-          else regular.push(entry);
-        }
-        domReady.then(() => loadJsList(regular));
+        startProjects(manifest.js || []);
       }
       if (css.length && !ensureHead()) {
         await new Promise(resolve => {

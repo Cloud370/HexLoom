@@ -6,7 +6,7 @@ import { wallpaper } from 'https://plugins/__hexloom/lcu.js';
 
 export default function () {
   wallpaper.set({
-    url: 'https://plugins/live-wallpaper/bg.mp4',
+    url: new URL('./bg.mp4', import.meta.url).href,
     opacity: 0.92,
     blur: 0,
     dimInChampSelect: 0.3,
