@@ -61,7 +61,8 @@ Plugins share a page and permissions. Global writes, broad CSS rules and competi
 
 Drop any recipe from [`recipes/`](recipes/) into your Plugins folder (`%LOCALAPPDATA%\HexLoom\plugins\`):
 
-- [quiet-start](recipes/quiet-start/preload.js) defers the activity home page, opens mode selection when idle and preserves existing lobbies. The CEF cache path fix ships separately under `optimized_client`, enabled by default.
+- [quiet-start](recipes/quiet-start/preload.js) defers the activity home page, prepares mode selection during startup when idle and preserves existing lobbies. The CEF cache path fix ships separately under `optimized_client`, enabled by default.
+- [quick-load](recipes/quick-load/) (experimental) reveals the native lobby or mode picker once its content and controls are ready. It also warms local translations for champion select and highlights. Startup locks, login queues and error messages stay in place. Copy the directory to try it. Rename it to `.quick-load` and reload to turn it off. It works independently of `quiet-start`.
 - [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css) — minimal lobby CSS theme
 - [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js) — local video/image wallpaper (auto-pauses in-game)
 - [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js) — UI-only gameflow phase badge

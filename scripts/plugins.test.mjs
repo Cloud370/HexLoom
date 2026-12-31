@@ -111,7 +111,7 @@ test('a hook cannot forward twice or undo a later external replacement', async (
 
 test('quiet-start handles idle, lobby, non-idle, failure and user navigation', async () => {
   const source = read('../recipes/quiet-start/preload.js').replace('export default function', '(function');
-  for (const phase of ['None', 'Lobby', 'ChampSelect', 'Matchmaking', 'ReadyCheck', 'InProgress', 'error', 'click']) {
+  for (const phase of ['None', 'Lobby', 'ChampSelect', 'Matchmaking', 'ReadyCheck', 'InProgress', 'error', 'click', 'late']) {
     const calls = [];
     const document = new EventTarget();
     const party = {
@@ -126,10 +126,14 @@ test('quiet-start handles idle, lobby, non-idle, failure and user navigation', a
     };
     const init = runInNewContext(source + ')', {
       document, AbortController, setTimeout() {},
-      fetch: async () => ({ ok: phase !== 'error', json: async () => phase }),
+      fetch: async () => ({ ok: phase !== 'error', json: async () => phase === 'late' ? 'None' : phase }),
     });
-    const lcu = { rcp: { postInit: (_, fn) => fn(nav), get: () => party } };
+    const lcu = { rcp: {
+      postInit: (key, fn) => fn(key.endsWith('navigation') ? nav : party),
+      get: key => key.endsWith('lock-and-load') ? { isLocked: !['click', 'late'].includes(phase) } : party,
+    } };
     const client = await boot({ 'quiet-start/preload.js': init }, false, lcu);
+    assert.equal(calls.includes('play'), phase === 'None', 'only pre-open for idle startup');
     if (phase === 'click') {
       document.closest = () => true;
       document.dispatchEvent(new Event('pointerdown'));
@@ -137,8 +141,79 @@ test('quiet-start handles idle, lobby, non-idle, failure and user navigation', a
     await nav.showHome();
     await nav.showHome();
     assert.deepEqual(calls.shift(), ['canRunIframeProcesses', false]);
-    const expected = phase === 'None' ? ['play'] : ['error','click'].includes(phase) ? ['home'] : [];
+    const expected = ['None', 'late'].includes(phase) ? ['play'] : ['error','click'].includes(phase) ? ['home'] : [];
     assert.deepEqual(calls, [...expected, 'home'], phase);
     assert.equal(client.errors.length, 0);
+  }
+});
+
+function quickLoad(globals) {
+  const source = read('../recipes/quick-load/preload.js').replace('export default function', '(function');
+  const callbacks = {};
+  const rcp = { postInit(name, fn) { callbacks[name] = fn; }, get: globals.get };
+  const init = runInNewContext(source + ')', globals);
+  init({ id: 'quick-load', lcu: { rcp } });
+  return callbacks;
+}
+
+test('quick-load warms only installed modules without holding up RCP', async () => {
+  const calls = [];
+  const callbacks = quickLoad({ document: {
+    querySelector: selector => selector.includes('lol-champ-select'),
+  } });
+  const libs = { getDataBinding: async id => base => ({
+    get(path) { calls.push([id, base + path]); return new Promise(() => {}); },
+  }) };
+  assert.equal(callbacks['rcp-fe-common-libs'](libs), undefined);
+  await tick();
+  assert.deepEqual(calls, [['quick-load', '/fe/lol-champ-select/trans.json']]);
+});
+
+test('quick-load waits for visible teammates and a hit-testable control, then cleans up', () => {
+  for (const phase of ['Lobby', 'None', undefined, 'ReadyCheck', 'ChampSelect', 'timeout']) {
+    const marker = { dataset: {}, remove() { this.isConnected = false; } };
+    const lock = Object.freeze({ isLocked: true });
+    const control = {
+      offsetWidth: 40, contains: el => el === control,
+      getBoundingClientRect: () => ({ x: 10, y: 10, width: 40, height: 20 }),
+    };
+    const names = [{ textContent: 'One', offsetWidth: 30 }];
+    const root = { querySelector: () => control, querySelectorAll: () => names };
+    const party = {
+      _screenRoot: { getElement: () => root }, _currentPlayer: {},
+      _currentParty: !phase || phase === 'None' ? null : { members: [{}, {}] },
+    };
+    const nav = { _gameflowData: { phase: phase === 'timeout' ? 'Lobby' : phase } };
+    let frame, timeout, hit = null;
+    const callbacks = quickLoad({
+      document: {
+        createElement: () => marker, head: { append(node) { node.isConnected = true; } },
+        elementFromPoint: () => hit,
+      },
+      get: key => key === 'fe-lol-navigation' ? nav : lock,
+      getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+      requestAnimationFrame(fn) { frame = fn; },
+      setTimeout(fn) { timeout = fn; }, clearTimeout() { timeout = null; },
+    });
+    callbacks['rcp-fe-lol-parties'](party);
+    frame();
+    assert.equal(marker.dataset.ready, undefined);
+    if (!phase || phase === 'Lobby' || phase === 'None') {
+      hit = control;
+      if (phase === 'Lobby') {
+        frame();
+        assert.equal(marker.dataset.ready, undefined);
+        names.push({ textContent: 'Two', offsetWidth: 30 });
+      }
+      frame();
+      assert.equal(marker.dataset.ready, '');
+    }
+    if (phase === 'ReadyCheck' || phase === 'ChampSelect') {
+      assert.equal(marker.isConnected, false);
+    } else {
+      assert.equal(marker.isConnected, true);
+      timeout();
+    }
+    assert.equal(marker.isConnected, false);
   }
 });

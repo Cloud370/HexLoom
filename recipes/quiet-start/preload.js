@@ -17,24 +17,28 @@ async function deferHome(hub, signal) {
   }
 }
 
-async function openWhenIdle(rcp, nav, signal, fallback) {
+async function openWhenIdle(rcp, nav, signal) {
+  // Resolve gameflow in parallel with the client populating its queue list.
+  const state = fetch('/lol-gameflow/v1/gameflow-phase', { signal })
+    .then(res => res.ok ? res.json() : null)
+    .catch(() => null);
   for (let i = 0; i < 120 && !signal.aborted; i++) {
     const party = rcp.get('rcp-fe-lol-parties');
     const phase = nav._gameflowData?.phase;
     // The client restores existing rooms and owns every non-idle flow.
-    if (party?._currentParty || (phase && phase !== 'None')) return;
+    if (party?._currentParty || (phase && phase !== 'None')) return true;
     if (party?._currentPlayer && party._queues?.get('orderedQueueIds')?.length) {
-      const res = await fetch('/lol-gameflow/v1/gameflow-phase', { signal });
-      if (!res.ok) return fallback();
-      const current = await res.json();
-      if (!signal.aborted && current === 'None' && !party._currentParty) {
+      const current = await state;
+      if (!current) return false;
+      const latest = nav._gameflowData?.phase;
+      if (!signal.aborted && current === 'None' && (!latest || latest === 'None') && !party._currentParty) {
         party._playButtonClicked(); // Native last queue selection and eligibility checks.
       }
-      return;
+      return true;
     }
     await wait();
   }
-  if (!signal.aborted) return fallback();
+  return false;
 }
 
 export default function ({ lcu, hook }) {
@@ -45,13 +49,18 @@ export default function ({ lcu, hook }) {
     if (!hub || hub._isVisible || typeof nav.showHome !== 'function') return;
     const controller = new AbortController();
     const { signal } = controller;
+    // Prepare the picker under the existing splash. The initial Home request
+    // and the parties callback share one attempt, regardless of their order.
+    let opening;
+    function prepare() {
+      return opening ??= openWhenIdle(rcp, nav, signal).catch(() => false);
+    }
     const remove = hook(nav, 'showHome', async (next, ...args) => {
       remove();
-      try {
-        return await openWhenIdle(rcp, nav, signal, () => next(...args));
-      } catch (error) {
-        if (!signal.aborted) throw error; // The dispatcher falls back to the original chain.
-      }
+      if (!(await prepare()) && !signal.aborted) return next(...args);
+    });
+    rcp.postInit('rcp-fe-lol-parties', () => {
+      if (!signal.aborted && rcp.get('rcp-fe-lol-lock-and-load')?.isLocked) void prepare();
     });
     function stop() {
       remove();

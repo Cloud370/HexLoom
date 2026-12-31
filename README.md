@@ -61,7 +61,8 @@
 
 直接把 [`recipes/`](recipes/) 里的示例放进插件目录（默认 `%LOCALAPPDATA%\HexLoom\plugins\`）即可生效：
 
-- [quiet-start](recipes/quiet-start/preload.js) 延迟加载活动主页，空闲时直达模式选择，已有房间时保留房间。CEF 缓存路径修复由默认开启的 `optimized_client` 提供，无需安装示例。
+- [quiet-start](recipes/quiet-start/preload.js) 延迟加载活动主页，空闲时在加载期间提前准备模式选择，已有房间时保留房间。CEF 缓存路径修复由默认开启的 `optimized_client` 提供，无需安装示例。
+- [quick-load](recipes/quick-load/)（实验性）在房间成员和控件或模式卡片已就绪时直接显示原生页面。提前读取选人和精彩集锦的本地翻译。保留原生加载锁、排队和错误提示。复制整个目录即可试用，改名为 `.quick-load` 后刷新即可关闭。可与 `quiet-start` 分开使用。
 - [`recipes/minimal-theme/theme.css`](recipes/minimal-theme/theme.css)：极简大厅 CSS 主题示例
 - [`recipes/live-wallpaper/index.js`](recipes/live-wallpaper/index.js)：本地视频/图片动态壁纸（进游戏自动暂停）
 - [`recipes/phase-indicator/index.js`](recipes/phase-indicator/index.js)：纯界面只读的大厅阶段小徽章
