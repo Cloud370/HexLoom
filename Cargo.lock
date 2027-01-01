@@ -311,7 +311,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "hexloom-app"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "hexloom-host",
  "windows-sys",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "hexloom-cef-sys"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "bindgen",
  "windows-sys",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "hexloom-core"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "hexloom-cef-sys",
  "hexloom-host",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "hexloom-entry-version"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "hexloom-core",
  "windows-sys",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "hexloom-host"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "ed25519-dalek",
  "serde",

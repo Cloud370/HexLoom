@@ -156,13 +156,18 @@ test('panel mounts once even when navigation never reports readiness', async () 
   }
 });
 
-test('panel reads the client language only after the friends bar appears', async () => {
-  let bar, onMutation;
-  const sidebar = { querySelector() { return bar; } };
+function panelHarness(sidebar, hidden = false) {
+  let onMutation, label;
   const document = {
     body: { querySelector() { return sidebar; } },
     documentElement: { lang: '' },
-    createElement() { return { dataset: {}, append() {}, setAttribute() {} }; },
+    createElement() {
+      return {
+        dataset: {}, append() {}, setAttribute() {},
+        get isConnected() { return sidebar.isConnected && sidebar.contains(this); },
+        remove() { if (sidebar.contains(this)) sidebar.icon = null; },
+      };
+    },
     head: { append() {} }, addEventListener() {},
   };
   const mount = runInNewContext(read('../crates/core/src/panel.js')
@@ -174,18 +179,63 @@ test('panel reads the client language only after the friends bar appears', async
       disconnect() {}
     },
   });
-  let label;
   const done = mount({
-    storage: { get: async () => false },
+    storage: { get: async () => hidden },
     projectMenu(id) { return { action(text) { if (id === 'open-plugins') label = text; } }; },
   });
+  return { document, done, mutate: () => onMutation(), get label() { return label; } };
+}
+
+test('panel reads the client language only after the friends bar appears', async () => {
+  let bar;
+  const panel = panelHarness({ querySelector: () => bar, contains: () => false });
   await tick();
-  assert.equal(label, undefined);
-  document.documentElement.lang = 'zh-CN';
+  assert.equal(panel.label, undefined);
+  panel.document.documentElement.lang = 'zh-CN';
   bar = { before() {} };
-  onMutation();
-  await done;
-  assert.equal(label, '插件目录');
+  panel.mutate();
+  await panel.done;
+  assert.equal(panel.label, '插件目录');
+});
+
+test('champion select can detach and update the friends list without an icon insertion loop', async () => {
+  let inserts = 0;
+  const bar = { before(node) { sidebar.icon = node; inserts++; } };
+  const sidebar = {
+    isConnected: true, icon: null,
+    contains(node) { return this.icon === node; },
+    querySelector: () => bar,
+  };
+  const panel = panelHarness(sidebar);
+  await panel.done;
+  assert.equal(inserts, 1);
+  const icon = sidebar.icon;
+  sidebar.isConnected = false;
+  assert.equal(icon.isConnected, false);
+  panel.mutate();
+  assert.equal(inserts, 1, 'a detached sidebar still owns its icon');
+
+  // A real roster rebuild removes the icon. Inserting it queues another mutation.
+  icon.remove();
+  panel.mutate();
+  panel.mutate();
+  assert.equal(inserts, 2);
+  sidebar.isConnected = true;
+  assert.equal(icon.isConnected, true);
+  panel.mutate();
+  assert.equal(inserts, 2);
+});
+
+test('a hidden panel icon stays hidden while the sidebar is detached', async () => {
+  const sidebar = {
+    isConnected: false, contains: () => false,
+    querySelector: () => ({ before() { assert.fail('unexpected icon insertion'); } }),
+  };
+  const panel = panelHarness(sidebar, true);
+  await panel.done;
+  panel.mutate();
+  sidebar.isConnected = true;
+  panel.mutate();
 });
 
 test('welcome waits for an idle, visible lobby and persists once across fresh loads', async () => {

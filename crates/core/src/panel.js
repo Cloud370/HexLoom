@@ -384,9 +384,10 @@ export default async function mount({ storage, menuItems, projectMenu, hotkeys, 
   }
 
   function place() {
-    if (hidden) {
-      if (icon.isConnected) icon.remove();
-    } else if (!icon.isConnected) sidebar.querySelector(bar)?.before(icon);
+    // Champion select detaches the whole sidebar. Moving an icon it still
+    // contains would queue another mutation while isConnected stays false.
+    if (hidden) icon.remove();
+    else if (!sidebar.contains(icon)) sidebar.querySelector(bar)?.before(icon);
   }
   place();
   new MutationObserver(place).observe(sidebar, { childList: true, subtree: true });

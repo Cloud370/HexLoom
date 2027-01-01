@@ -79,6 +79,10 @@ Use **Shortcuts** to copy the AI prompt, open the plugins folder, or restart the
 
 Click the HexLoom icon by the version below the friends list. **Plugins** and **Restart UX** are the first row, followed by **Data folder** and **Copy AI prompt**. Restart briefly closes the window and is available while idle or in a lobby. Plugin actions, toggles and panels appear below. Only the plugin list scrolls. Uncheck **Show icon** to hide the icon. Press `Alt + H` or right-click the version to reopen the panel. Right-click also works with `hotkeys` off.
 
+**How do I check the running version after an upgrade?** Replace the runtime, restart UX and press `Alt + H` to see the version at the top of the quick panel. Upgrades preserve manually installed plugins. The v2.0.x wallpaper plugin still shows a separate Appearance button below the friends list.
+
+**Does v2.1.0 freeze during champion select?** [Upgrade to v2.1.1](https://github.com/Cloud370/HexLoom/releases/tag/v2.1.1) or later and restart UX. No plugin updates are needed. If you can't upgrade yet, uncheck **Show icon** in the quick panel before queuing.
+
 ### Import and manage plugins
 
 A standalone `plugins/hello.js` loads on the next page reload (`Ctrl + Shift + R`). No project folder, header or manifest is required. Dropping a single JS file also preserves its single-file layout.
